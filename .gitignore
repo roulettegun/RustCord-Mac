@@ -1,0 +1,36 @@
+/target
+/dist
+**/*.rs.bk
+*.log
+/result
+/result-*
+
+# Kept on the building PC: the registry's address and its Cloudflare
+# deployment (server/README.md), and wrangler's local state.
+/registry-url.local
+/server/wrangler.toml
+/server/pages/wrangler.toml
+.wrangler/
+node_modules/
+
+# Kept on the developer's PC only: the promo-video tooling, a disk-space
+# helper (and what it leaves behind), the icon-font builder's environment.
+/trailer/
+/free-disk-space.cmd
+rustcord.exe.keep
+/apps/rustcord/fonts/discord-icons-src/fontenv/
+
+# Left over from downloading a crate to vendor it.
+/crates/vendor/*/.cargo-ok
+/crates/vendor/*/.cargo_vcs_info.json
+/crates/vendor/*/Cargo.lock
+
+# Editors and assistants.
+.claude/
+.vscode/
+.idea/
+
+# Local trailer project and macOS metadata
+/rustcord-trailer/
+.DS_Store
+*.tmp

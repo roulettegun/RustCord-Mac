@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- RustCord.app's description; package.sh fills in @VERSION@. The identifier
+     matches the folders RustCord keeps its settings and cache in. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>RustCord Mac</string>
+    <key>CFBundleDisplayName</key>
+    <string>RustCord Mac</string>
+    <key>CFBundleIdentifier</key>
+    <string>dev.RustCord.RustCord</string>
+    <key>CFBundleExecutable</key>
+    <string>rustcord</string>
+    <key>CFBundleIconFile</key>
+    <string>RustCord</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>12.3</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.social-networking</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <!-- Without it macOS ends the app the moment a call opens the microphone. -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>RustCord Mac uses your microphone in voice calls.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>RustCord Mac uses your camera when you turn on video in a call.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>RustCord Mac captures your screen and system audio when you Go Live.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>RustCord Mac captures application audio when you share your screen.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>Discord Protocol</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>discord</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
