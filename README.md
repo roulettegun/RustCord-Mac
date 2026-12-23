@@ -147,6 +147,27 @@ cargo build --release -p rustcord
 
 ---
 
+## Contributors
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/roulettegun">
+        <img src="https://github.com/roulettegun.png?size=64" width="64" alt="roulettegun"><br>
+        <sub><b>Revan</b> (<code>roulettegun</code>)</sub>
+      </a>
+    </td>
+    <td align="center">
+      <a href="https://github.com/indra173318">
+        <img src="https://avatars.githubusercontent.com/u/307703997?v=4" width="64" alt="indra173318"><br>
+        <sub><b>Indra</b> (<code>indra173318</code>)</sub>
+      </a>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Credits & License
 
 <p>
