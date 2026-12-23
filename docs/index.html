@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RustCord Mac — Native Discord for macOS</title>
+  <meta name="description" content="A native Discord client for macOS built in Rust. AVFoundation video, ScreenCaptureKit Go Live, VideoToolbox H.264, in-app Inspect Element, and automatic discord:// link routing.">
+  <meta property="og:title" content="RustCord Mac">
+  <meta property="og:description" content="Native Discord client for macOS, written in Rust.">
+  <meta property="og:image" content="screenshots/banner.png">
+  <link rel="icon" type="image/svg+xml" href="screenshots/rustcord.svg">
+  <style>
+    :root {
+      --bg: #090a0c;
+      --surface: #111216;
+      --surface-hover: #17191f;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #f4f5f7;
+      --text-secondary: #a1a6b0;
+      --text-muted: #6f7580;
+      --accent: #f74c00;
+      --accent-ink: #0a0b0d;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background: var(--bg);
+      line-height: 1.5;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(9, 10, 12, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    nav {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand img {
+      width: 24px;
+      height: 24px;
+      display: block;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .nav-cta {
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--text);
+      color: var(--bg);
+      font-size: 13px;
+      font-weight: 600;
+      transition: background-color 0.15s ease;
+    }
+
+    .nav-cta:hover { background: #ffffff; }
+
+    /* Hero */
+    .hero {
+      padding: 72px 0 56px;
+    }
+
+    .hero-top {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 48px;
+      align-items: end;
+      margin-bottom: 48px;
+    }
+
+    .version-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+
+    h1 {
+      font-size: clamp(40px, 6vw, 60px);
+      font-weight: 600;
+      letter-spacing: -0.035em;
+      line-height: 1.06;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+
+    .lead {
+      font-size: 17px;
+      color: var(--text-secondary);
+      max-width: 540px;
+      line-height: 1.55;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      justify-content: flex-end;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 20px;
+      border-radius: var(--radius-sm);
+      background: var(--text);
+      color: var(--bg);
+      font-size: 14px;
+      font-weight: 600;
+      transition: background-color 0.15s ease;
+    }
+
+    .btn-primary:hover { background: #ffffff; }
+
+    .btn-primary svg { width: 16px; height: 16px; }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      font-weight: 500;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .meta-line {
+      margin-top: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-shot {
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .hero-shot img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Specs strip */
+    .specs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      margin: 56px 0 0;
+    }
+
+    .spec {
+      padding: 24px 20px;
+      border-right: 1px solid var(--border);
+    }
+
+    .spec:last-child { border-right: none; }
+
+    .spec-label {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .spec-value {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .spec-value.accent { color: var(--accent); }
+
+    .spec-note {
+      margin-top: 4px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Sections */
+    section {
+      padding: 72px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    section:last-of-type { border-bottom: none; }
+
+    .section-head {
+      margin-bottom: 40px;
+      max-width: 640px;
+    }
+
+    h2 {
+      font-size: 32px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 12px;
+    }
+
+    .section-head p {
+      font-size: 16px;
+      color: var(--text-secondary);
+    }
+
+    /* Asymmetric feature grid */
+    .feature-split {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 40px;
+      align-items: center;
+    }
+
+    .feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .feature-item {
+      padding-left: 16px;
+      border-left: 1px solid var(--border-strong);
+    }
+
+    .feature-item h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .feature-item p {
+      font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    .kbd {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .panel {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    .panel img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    /* Gallery */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .gallery-card {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .gallery-card img {
+      width: 100%;
+      height: 280px;
+      object-fit: contain;
+      display: block;
+      background: #0c0d10;
+      border-radius: var(--radius-sm);
+    }
+
+    .gallery-caption {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    /* Install section */
+    .install-grid {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 24px;
+    }
+
+    .card {
+      padding: 24px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .card h3 {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+
+    .cmd-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      background: #0a0b0e;
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      overflow-x: auto;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: var(--surface-hover);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+      font-family: var(--sans);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { color: var(--text); }
+
+    .sha-line {
+      margin-top: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      word-break: break-all;
+    }
+
+    .steps {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+
+    .steps li {
+      display: grid;
+      grid-template-columns: 24px 1fr;
+      gap: 10px;
+      align-items: baseline;
+    }
+
+    .step-num {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Footer */
+    footer {
+      padding: 36px 0 48px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 20px;
+    }
+
+    .footer-links a:hover { color: var(--text); }
+
+    @media (max-width: 900px) {
+      .hero-top, .feature-split, .install-grid {
+        grid-template-columns: 1fr;
+        gap: 28px;
+      }
+      .actions { justify-content: flex-start; }
+      .meta-line { text-align: left; }
+      .specs { grid-template-columns: repeat(2, 1fr); }
+      .spec:nth-child(2) { border-right: none; }
+      .spec:nth-child(1), .spec:nth-child(2) { border-bottom: 1px solid var(--border); }
+      .gallery-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <nav>
+        <a class="brand" href="#">
+          <img src="screenshots/rustcord.svg" alt="RustCord Mac logo">
+          <span>RustCord Mac</span>
+        </a>
+        <div class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#gallery">Interface</a>
+          <a href="#install">Install</a>
+          <a href="https://github.com/roulettegun/RustCord-Mac">GitHub</a>
+        </div>
+        <a class="nav-cta" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip">Download .app</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <div class="hero">
+        <div class="hero-top">
+          <div>
+            <div class="version-line">
+              <span class="dot"></span>
+              <span>v0.4.53 · macOS 12.3+ · Apple Silicon</span>
+            </div>
+            <h1>Native Discord built in Rust for macOS</h1>
+            <p class="lead">One fast native binary with AVFoundation video, ScreenCaptureKit Go Live, VideoToolbox H.264, in-app Inspect Element, and automatic discord:// link handling.</p>
+          </div>
+          <div>
+            <div class="actions">
+              <a class="btn-primary" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="m7 10 5 5 5-5"></path>
+                  <path d="M5 21h14"></path>
+                </svg>
+                <span>Download RustCord Mac.app</span>
+              </a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/RustCord-Mac">Source on GitHub</a>
+            </div>
+            <div class="meta-line">RustCord-Mac-0.4.53-arm64.zip · 25 MB · ad-hoc signed</div>
+          </div>
+        </div>
+
+        <div class="hero-shot">
+          <img src="screenshots/banner.png" alt="RustCord Mac banner">
+        </div>
+
+        <div class="specs">
+          <div class="spec">
+            <div class="spec-label">Memory footprint</div>
+            <div class="spec-value accent">27 MB</div>
+            <div class="spec-note">idle vs 520 MB+ Electron</div>
+          </div>
+          <div class="spec">
+            <div class="spec-label">Processor usage</div>
+            <div class="spec-value">2.0%</div>
+            <div class="spec-note">measured in Process Viewer</div>
+          </div>
+          <div class="spec">
+            <div class="spec-label">Renderer</div>
+            <div class="spec-value">Metal</div>
+            <div class="spec-note">egui GPU-accelerated</div>
+          </div>
+          <div class="spec">
+            <div class="spec-label">Media pipeline</div>
+            <div class="spec-value">H.264</div>
+            <div class="spec-note">VideoToolbox hardware</div>
+          </div>
+        </div>
+      </div>
+
+      <section id="features">
+        <div class="section-head">
+          <h2>Built directly on Apple frameworks</h2>
+          <p>No Electron runtime, no virtual audio drivers, and no separate debugger window.</p>
+        </div>
+
+        <div class="feature-split">
+          <div class="feature-list">
+            <div class="feature-item">
+              <h3>Inline video and Go Live</h3>
+              <p>Play MP4, MOV, GIFV, and Video Quests with AVFoundation. Share displays or windows at 60 fps with system and per-app audio through ScreenCaptureKit and VideoToolbox.</p>
+            </div>
+            <div class="feature-item">
+              <h3>In-app Inspect Element <span class="kbd">⌘ ⌥ I</span></h3>
+              <p>Opens a right-docked Chromium-style inspector inside the same RustCord Mac window. Pick messages with <span class="kbd">⌘ ⌥ C</span>, edit live DOM text or CSS variables, and auto-restore originals on tab switch.</p>
+            </div>
+            <div class="feature-item">
+              <h3>Automatic discord:// routing</h3>
+              <p>Claims the discord:// URL scheme in Info.plist and LaunchServices so browser invites, servers, channels, and bot OAuth flows open in RustCord Mac instead of official Discord.</p>
+            </div>
+            <div class="feature-item">
+              <h3>Desktop integration</h3>
+              <p>Menu bar tray, notifications, global Push-to-Talk and mute keybinds, LaunchAgent autostart, NSVisualEffectView vibrancy, and native vector Upload and Poll icons.</p>
+            </div>
+          </div>
+
+          <div class="panel">
+            <img src="screenshots/process-viewer.png" alt="RustCord Mac built-in Process Viewer showing 27.4 MB memory usage">
+          </div>
+        </div>
+      </section>
+
+      <section id="gallery">
+        <div class="section-head">
+          <h2>Interface and themes</h2>
+          <p>Real screenshots captured from RustCord Mac.</p>
+        </div>
+
+        <div class="panel" style="margin-bottom: 16px;">
+          <img src="screenshots/chat.png" alt="RustCord Mac chat, channels and member list">
+        </div>
+
+        <div class="gallery-grid">
+          <div class="gallery-card">
+            <img src="screenshots/profile.png" alt="User profile card">
+            <div class="gallery-caption">Profiles and custom banners</div>
+          </div>
+          <div class="gallery-card">
+            <img src="screenshots/emoji-picker.png" alt="Emoji, GIF and sticker picker">
+            <div class="gallery-caption">Emoji, GIFs and stickers</div>
+          </div>
+          <div class="gallery-card">
+            <img src="screenshots/message-menu.png" alt="Message context menu">
+            <div class="gallery-caption">Message actions and quick reactions</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <img src="screenshots/themes.png" alt="RustCord Mac colour themes">
+        </div>
+      </section>
+
+      <section id="install">
+        <div class="section-head">
+          <h2>Install RustCord Mac.app</h2>
+          <p>Apple Silicon (arm64) build running on macOS 12.3 and later.</p>
+        </div>
+
+        <div class="install-grid">
+          <div class="card">
+            <h3>Download release bundle</h3>
+            <p>Includes the ad-hoc signed <code>RustCord Mac.app</code> bundle with ScreenCaptureKit, microphone, and camera usage descriptions preconfigured.</p>
+            <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
+              <a class="btn-primary" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="m7 10 5 5 5-5"></path>
+                  <path d="M5 21h14"></path>
+                </svg>
+                <span>RustCord-Mac-0.4.53-arm64.zip</span>
+              </a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip.sha256">SHA-256</a>
+            </div>
+            <div class="cmd-box">
+              <code id="xattr-cmd">xattr -cr "/Applications/RustCord Mac.app"</code>
+              <button class="copy-btn" type="button" onclick="copyCmd()">Copy</button>
+            </div>
+            <div class="sha-line">Run once if Gatekeeper warns about the ad-hoc signature.</div>
+          </div>
+
+          <div class="card">
+            <h3>First launch</h3>
+            <ol class="steps">
+              <li><span class="step-num">01</span><span>Unzip <code>RustCord-Mac-0.4.53-arm64.zip</code>.</span></li>
+              <li><span class="step-num">02</span><span>Drag <strong>RustCord Mac.app</strong> into <code>/Applications</code>.</span></li>
+              <li><span class="step-num">03</span><span>Clear quarantine with the <code>xattr</code> command on the left, then launch.</span></li>
+              <li><span class="step-num">04</span><span>On startup, RustCord Mac claims <code>discord://</code> links automatically so browser invites open directly here.</span></li>
+            </ol>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div class="footer-inner">
+        <div>RustCord Mac by Revan (roulettegun) · Built on upstream <a href="https://github.com/VRonGitHub/RustCord" style="text-decoration: underline;">VRonGitHub/RustCord</a> · PolyForm Noncommercial 1.0.0</div>
+        <div class="footer-links">
+          <a href="https://github.com/roulettegun/RustCord-Mac">Repository</a>
+          <a href="https://github.com/roulettegun/RustCord-Mac/releases">Releases</a>
+          <a href="https://github.com/roulettegun/RustCord-Mac/blob/main/LICENSE">License</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function copyCmd() {
+      const text = document.getElementById('xattr-cmd').textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        const btn = document.querySelector('.copy-btn');
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+      });
+    }
+  </script>
+</body>
+</html>
