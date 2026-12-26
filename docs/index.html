@@ -375,8 +375,8 @@
 
     .install-grid {
       display: grid;
-      grid-template-columns: 1.1fr 0.9fr;
-      gap: 24px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
     }
 
     .card {
@@ -521,10 +521,10 @@
           <div>
             <div class="version-line">
               <span class="dot"></span>
-              <span>v0.5.0 · macOS Apple Silicon &amp; Windows 10/11</span>
+              <span>v0.5.0 · macOS · Windows · Linux</span>
             </div>
             <h1>As light as air.</h1>
-            <p class="lead">Native Rust Discord client for macOS and Windows with pre-warmed TLS/DNS networking, Split-View chat, Ghost Mode, Command Palette, hardware video &amp; Go Live, and docked Inspect Element.</p>
+            <p class="lead">Native Rust Discord client for macOS, Windows, and all Linux distributions — with pre-warmed TLS/DNS networking, Split-View chat, Ghost Mode, Command Palette, hardware video &amp; Go Live, and docked Inspect Element.</p>
           </div>
           <div>
             <div class="actions">
@@ -537,9 +537,9 @@
                 <span>macOS (.dmg)</span>
               </a>
               <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0.exe">Windows (.exe)</a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord">GitHub</a>
+              <a class="btn-secondary" href="#linux-install">Linux</a>
             </div>
-            <div class="meta-line">macOS arm64 · Windows x64 &amp; ARM64 · Fat LTO native</div>
+            <div class="meta-line">macOS arm64 · Windows x64/ARM64 · Linux AppImage/deb/rpm/tar.gz</div>
           </div>
         </div>
 
@@ -636,13 +636,13 @@
       <section id="install">
         <div class="section-head">
           <h2>Install AirCord</h2>
-          <p>Native builds for macOS Apple Silicon (12.3+) and Windows 10/11 (x64 &amp; ARM64).</p>
+          <p>Native builds for macOS Apple Silicon (12.3+), Windows 10/11 (x64 &amp; ARM64), and every Linux distribution (x86_64 &amp; ARM64).</p>
         </div>
 
         <div class="install-grid">
           <div class="card">
             <h3>macOS (Apple Silicon)</h3>
-            <p>Signed <code>AirCord.app</code> bundle with ScreenCaptureKit, microphone, camera, and <code>discord://</code> URL handler preconfigured.</p>
+            <p>Styled Retina drag-to-Applications <code>.dmg</code> bundle with ScreenCaptureKit, VideoToolbox, and <code>discord://</code> routing preconfigured.</p>
             <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
               <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.dmg">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -650,21 +650,20 @@
                   <path d="m7 10 5 5 5-5"></path>
                   <path d="M5 21h14"></path>
                 </svg>
-                <span>AirCord-0.5.0-arm64.dmg</span>
+                <span>Download .dmg</span>
               </a>
               <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.zip">.zip</a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.dmg.sha256">SHA-256</a>
             </div>
             <div class="cmd-box">
               <code id="xattr-cmd">xattr -cr "/Applications/AirCord.app"</code>
-              <button class="copy-btn" type="button" onclick="copyCmd()">Copy</button>
+              <button class="copy-btn" type="button" onclick="copyCmd('xattr-cmd', this)">Copy</button>
             </div>
             <div class="sha-line">Drag AirCord.app into /Applications. Run once if Gatekeeper prompts.</div>
           </div>
 
           <div class="card">
-            <h3>Windows (10 / 11 — x64 &amp; ARM64)</h3>
-            <p>Full-parity AirCord Windows Version with Media Foundation video, DXGI Go Live, WebView2 docked Inspect Element (<span class="kbd">Ctrl+Shift+I</span>), and per-user installer — no admin rights or VC++ Redistributable needed.</p>
+            <h3>Windows (10 / 11)</h3>
+            <p>Full-parity AirCord Windows Version with Media Foundation video, DXGI Go Live, WebView2 docked Inspect Element (<span class="kbd">Ctrl+Shift+I</span>), and zero VC++ Redistributable.</p>
             <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
               <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0.exe">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -672,16 +671,35 @@
                   <path d="m7 10 5 5 5-5"></path>
                   <path d="M5 21h14"></path>
                 </svg>
-                <span>AirCordSetup-0.5.0.exe</span>
+                <span>Setup .exe (x64)</span>
               </a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-windows-x64.zip">Portable .zip</a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0-arm64.exe">ARM64 .exe</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-windows-x64.zip">Portable</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0-arm64.exe">ARM64</a>
             </div>
-            <ol class="steps">
-              <li><span class="step-num">01</span><span>Run <code>AirCordSetup-0.5.0.exe</code> (or extract the portable zip).</span></li>
-              <li><span class="step-num">02</span><span>Existing Windows Credential Manager logins and settings carry over automatically.</span></li>
-              <li><span class="step-num">03</span><span>Automatic GitHub updates stay enabled in <strong>Settings → About</strong>.</span></li>
-            </ol>
+            <div class="sha-line">Per-user installer, preserves Credential Manager logins &amp; auto-updates via GitHub.</div>
+          </div>
+
+          <div class="card" id="linux-install">
+            <h3>Linux (All Distros)</h3>
+            <p>Built on glibc 2.35 + WebKitGTK 4.1 + GStreamer — runs on Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, Mint, Pop!_OS, openSUSE, and NixOS (x86_64 &amp; ARM64).</p>
+            <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
+              <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.AppImage">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="m7 10 5 5 5-5"></path>
+                  <path d="M5 21h14"></path>
+                </svg>
+                <span>AppImage</span>
+              </a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/aircord_0.5.0_amd64.deb">.deb</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/aircord-0.5.0-1.x86_64.rpm">.rpm</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.tar.gz">.tar.gz</a>
+            </div>
+            <div class="cmd-box">
+              <code id="linux-cmd">curl -sfL https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.tar.gz | tar -xz &amp;&amp; ./AirCord-0.5.0-linux-x86_64/install.sh</code>
+              <button class="copy-btn" type="button" onclick="copyCmd('linux-cmd', this)">Copy</button>
+            </div>
+            <div class="sha-line">ARM64 builds (.AppImage, .deb, .rpm, .tar.gz) are on the <a href="https://github.com/roulettegun/AirCord/releases/tag/v0.5.0" style="text-decoration: underline;">v0.5.0 release page</a>.</div>
           </div>
         </div>
       </section>
@@ -702,12 +720,12 @@
   </footer>
 
   <script>
-    function copyCmd() {
-      const text = document.getElementById('xattr-cmd').textContent;
+    function copyCmd(id, btn) {
+      const text = document.getElementById(id || 'xattr-cmd').textContent;
       navigator.clipboard.writeText(text).then(() => {
-        const btn = document.querySelector('.copy-btn');
-        btn.textContent = 'Copied';
-        setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+        const target = btn || document.querySelector('.copy-btn');
+        target.textContent = 'Copied';
+        setTimeout(() => { target.textContent = 'Copy'; }, 1600);
       });
     }
   </script>

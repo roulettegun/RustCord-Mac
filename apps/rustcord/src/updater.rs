@@ -427,8 +427,14 @@ fn install_tarball(file: &Path, exe: &Path, version: &str) -> Result<(), String>
         if !tar.success() {
             return Err(unpack_failed(&tar));
         }
-        let program = unpack.join(linux_folder(version)).join("rustcord");
-        replace_program(&program, exe).map_err(|e| crate::i18n::trf("Couldn't put RustCord {version} in place ({e})", &[("version", &version), ("e", &e)]))
+        let program = [
+            unpack.join(linux_folder(version)).join("rustcord"),
+            unpack.join(format!("RustCord-{version}-linux-{}", std::env::consts::ARCH)).join("rustcord"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| unpack.join(linux_folder(version)).join("rustcord"));
+        replace_program(&program, exe).map_err(|e| crate::i18n::trf("Couldn't put AirCord {version} in place ({e})", &[("version", &version), ("e", &e)]))
     })();
     let _ = std::fs::remove_dir_all(&unpack);
     result
@@ -764,7 +770,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<Ask>, ctx: &eframe::egui::Context
 }
 
 fn linux_folder(version: &str) -> String {
-    format!("RustCord-{version}-linux-{}", std::env::consts::ARCH)
+    format!("AirCord-{version}-linux-{}", std::env::consts::ARCH)
 }
 
 /// The files a release updates each system from: the Windows installer,
@@ -900,6 +906,122 @@ async fn update_windows(client: &reqwest::Client, install: &Install, version: &s
     };
     if !url.starts_with(DOWNLOADS) {
         return Err(crate::i18n::trf("AirCord {version}'s installer isn't on AirCord's release page", &[("version", &version)]));
+    }
+    let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download AirCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let mut expected_sha256: Option<String> = None;
+    if let Some(sum_url) = assets.iter().find(|a| a["name"].as_str() == Some(&format!("{name}.sha256"))).and_then(|a| a["browser_download_url"].as_str()) {
+        if sum_url.starts_with(DOWNLOADS) {
+            let sums = client.get(sum_url).send().await.and_then(|r| r.error_for_status()).map_err(failed)?.text().await.map_err(failed)?;
+            let hex = sums
+                .split_whitespace()
+                .next()
+                .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or_else(|| crate::i18n::trf("AirCord {version}'s checksum file is unreadable", &[("version", &version)]))?
+                .to_ascii_lowercase();
+            expected_sha256 = Some(hex);
+        }
+    }
+    if expected_sha256.is_none() {
+        if let Some(asset_obj) = assets.iter().find(|a| a["name"].as_str() == Some(name.as_str())) {
+            expected_sha256 = parse_asset_digest(asset_obj);
+        }
+    }
+
+    log::info!("updater: downloading AirCord {version} ({name})");
+    let work = work_dir().map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+    let file = work.join(&name);
+    let mut response = client.get(&url).timeout(Duration::from_secs(30 * 60)).send().await.and_then(|r| r.error_for_status()).map_err(failed)?;
+    let total = response.content_length().unwrap_or(size);
+    let downloaded = async {
+        use sha2::Digest;
+        use std::io::Write;
+        let mut out = std::fs::File::create(&file).map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+        let mut hash = sha2::Sha256::new();
+        let mut done = 0u64;
+        let mut shown = u64::MAX;
+        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+            out.write_all(&chunk).map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+            hash.update(&chunk);
+            done += chunk.len() as u64;
+            let percent = done * 100 / total.max(1);
+            if percent != shown {
+                shown = percent;
+                set(Status::Downloading { version: version.to_string(), done, total });
+            }
+        }
+        out.flush().map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+        if done == 0 {
+            return Err(crate::i18n::trf("AirCord {version}'s download was empty", &[("version", &version)]));
+        }
+        let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if let Some(expected) = &expected_sha256 {
+            if &got != expected {
+                return Err(crate::i18n::trf("AirCord {version}'s download was damaged (its checksum doesn't match)", &[("version", &version)]));
+            }
+        }
+        Ok(())
+    }
+    .await;
+    if let Err(e) = downloaded {
+        let _ = std::fs::remove_dir_all(&work);
+        return Err(e);
+    }
+
+    set(Status::Installing(version.to_string()));
+    log::info!("updater: installing AirCord {version}");
+    let result = install.install(&file, version);
+    let _ = std::fs::remove_dir_all(&work);
+    result.map(|()| Some(version.to_string()))
+}
+
+/// Selects the best Linux tarball release asset (`.tar.gz`) for `arch`
+/// (`"x86_64"` or `"aarch64"`), preferring `AirCord-...-linux-<arch>.tar.gz`
+/// over legacy `RustCord-...-linux-<arch>.tar.gz`.
+pub(crate) fn select_linux_asset(assets: &[serde_json::Value], arch: &str) -> Option<(String, String, u64)> {
+    let target_arm64 = matches!(arch, "aarch64" | "arm64");
+    let mut best: Option<((u8, u8), (String, String, u64))> = None;
+    for a in assets {
+        let Some(name) = a["name"].as_str().filter(|s| !s.is_empty()) else { continue };
+        let Some(url) = a["browser_download_url"].as_str().filter(|s| !s.is_empty()) else { continue };
+        let size = a["size"].as_u64().unwrap_or(0);
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".tar.gz") || !lower.contains("linux") {
+            continue;
+        }
+        let is_arm64 = lower.contains("aarch64") || lower.contains("arm64");
+        let is_x64 = lower.contains("x86_64") || lower.contains("amd64");
+        if target_arm64 && !is_arm64 {
+            continue;
+        }
+        if !target_arm64 && !is_x64 {
+            continue;
+        }
+        let brand_rank = if lower.starts_with("aircord-") {
+            2
+        } else if lower.starts_with("rustcord-") {
+            1
+        } else {
+            0
+        };
+        if brand_rank == 0 {
+            continue;
+        }
+        let score = (brand_rank, 1);
+        if best.as_ref().is_none_or(|(b_score, _)| score > *b_score) {
+            best = Some((score, (name.to_string(), url.to_string(), size)));
+        }
+    }
+    best.map(|(_, picked)| picked)
+}
+
+#[cfg(target_os = "linux")]
+async fn update_linux(client: &reqwest::Client, install: &Install, version: &str, release: &serde_json::Value, set: &impl Fn(Status)) -> Result<Option<String>, String> {
+    let assets = release["assets"].as_array().cloned().unwrap_or_default();
+    let Some((name, url, size)) = select_linux_asset(&assets, std::env::consts::ARCH) else {
+        return Err(crate::i18n::trf("AirCord {version} has no Linux download yet", &[("version", &version)]));
+    };
+    if !url.starts_with(DOWNLOADS) {
+        return Err(crate::i18n::trf("AirCord {version}'s download isn't on AirCord's release page", &[("version", &version)]));
     }
     let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download AirCord {version} ({e})", &[("version", &version), ("e", &e)]);
     let mut expected_sha256: Option<String> = None;
@@ -1168,6 +1290,10 @@ async fn update(client: &reqwest::Client, install: &Install, installed: &str, be
     if matches!(install, Install::Windows(_)) {
         return update_windows(client, install, &version, &release, set).await;
     }
+    #[cfg(target_os = "linux")]
+    if matches!(install, Install::Linux(_)) {
+        return update_linux(client, install, &version, &release, set).await;
+    }
     let name = install.asset(&version);
     let asset = |file: &str| {
         release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["size"].as_u64().unwrap_or(0))))
@@ -1397,10 +1523,22 @@ fn set_enabled(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::{
-        newer, parse_asset_digest, release_at, select_macos_asset, select_windows_asset, signed_by,
-        update_message, work_dir, Ask, Status, Updater, DOWNLOADS, LATEST, LATEST_PAGE, RECENT,
-        RELEASES_PAGE, REPO_PAGE, UPDATE_KEY, USER_AGENT,
+        newer, parse_asset_digest, release_at, select_linux_asset, select_macos_asset,
+        select_windows_asset, signed_by, update_message, work_dir, Ask, Status, Updater, DOWNLOADS,
+        LATEST, LATEST_PAGE, RECENT, RELEASES_PAGE, REPO_PAGE, UPDATE_KEY, USER_AGENT,
     };
+
+    #[test]
+    fn select_linux_asset_matches_arch_and_prefers_aircord() {
+        let assets = vec![
+            serde_json::json!({ "name": "RustCord-0.5.0-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/old-x64.tar.gz", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/x64.tar.gz", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-linux-aarch64.tar.gz", "browser_download_url": "https://example.com/arm64.tar.gz", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-linux-x86_64.AppImage", "browser_download_url": "https://example.com/x64.AppImage", "size": 100 }),
+        ];
+        assert_eq!(select_linux_asset(&assets, "x86_64").unwrap().0, "AirCord-0.5.0-linux-x86_64.tar.gz");
+        assert_eq!(select_linux_asset(&assets, "aarch64").unwrap().0, "AirCord-0.5.0-linux-aarch64.tar.gz");
+    }
 
     #[test]
     fn select_windows_asset_matches_arch_and_prefers_aircord_setup() {
@@ -1432,9 +1570,9 @@ mod tests {
         assert_eq!(r["tag_name"], "v0.5.0");
         let urls: Vec<&str> = r["assets"].as_array().unwrap().iter().filter_map(|a| a["browser_download_url"].as_str()).collect();
         let (setup, archive) = if cfg!(target_arch = "aarch64") {
-            ("AirCordSetup-0.5.0-arm64.exe", "RustCord-0.5.0-linux-aarch64.tar.gz")
+            ("AirCordSetup-0.5.0-arm64.exe", "AirCord-0.5.0-linux-aarch64.tar.gz")
         } else {
-            ("AirCordSetup-0.5.0.exe", "RustCord-0.5.0-linux-x86_64.tar.gz")
+            ("AirCordSetup-0.5.0.exe", "AirCord-0.5.0-linux-x86_64.tar.gz")
         };
         for file in [setup, archive] {
             for suffix in ["", ".sha256", ".sig"] {

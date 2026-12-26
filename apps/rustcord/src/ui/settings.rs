@@ -4738,6 +4738,8 @@ impl RustCord {
                 ui.label(RichText::new("AirCord").font(bold_font(24.0)).color(t.header_primary));
                 #[cfg(windows)]
                 ui.label(RichText::new("Windows Version").size(13.0).color(t.accent));
+                #[cfg(target_os = "linux")]
+                ui.label(RichText::new("Linux Version").size(13.0).color(t.accent));
                 ui.label(RichText::new("As light as air.").size(14.0).color(t.text_normal));
                 ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(13.0).color(t.text_muted));
             });

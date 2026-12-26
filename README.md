@@ -14,8 +14,9 @@ Native Discord client for macOS, written in Rust — built on Apple Silicon with
 [![Release](https://img.shields.io/github/v/release/roulettegun/AirCord?style=flat-square&color=F04E23&label=release)](https://github.com/roulettegun/AirCord/releases)
 [![macOS](https://img.shields.io/badge/macOS-12.3%2B%20Apple%20Silicon-111317?style=flat-square&logo=apple&logoColor=white)](https://github.com/roulettegun/AirCord/releases)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64%20%26%20ARM64-111317?style=flat-square&logo=windows&logoColor=white)](https://github.com/roulettegun/AirCord/releases)
+[![Linux](https://img.shields.io/badge/Linux-AppImage%20%7C%20deb%20%7C%20rpm%20%7C%20tar.gz-111317?style=flat-square&logo=linux&logoColor=white)](https://github.com/roulettegun/AirCord/releases)
 [![Rust](https://img.shields.io/badge/rust-stable-F04E23?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![macOS CI](https://img.shields.io/github/actions/workflow/status/roulettegun/AirCord/macos-release.yml?style=flat-square&label=macOS%20build)](https://github.com/roulettegun/AirCord/actions)
+[![Linux CI](https://img.shields.io/github/actions/workflow/status/roulettegun/AirCord/linux.yml?style=flat-square&label=Linux%20build)](https://github.com/roulettegun/AirCord/actions)
 [![Windows CI](https://img.shields.io/github/actions/workflow/status/roulettegun/AirCord/windows.yml?style=flat-square&label=Windows%20build)](https://github.com/roulettegun/AirCord/actions)
 [![Website](https://img.shields.io/badge/site-roulettegun.github.io%2FAirCord-181B22?style=flat-square&logo=githubpages&logoColor=white)](https://roulettegun.github.io/AirCord/)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-3f3f46?style=flat-square)](LICENSE)
@@ -173,6 +174,16 @@ AirCord renders the entire interface natively on Apple Silicon with Metal-backed
 2. Run **`AirCordSetup-0.5.0.exe`** — installs per-user with zero admin prompt, registers shortcuts & auto-updates, and preserves existing Windows Credential Manager logins.
 3. Inspect Element opens with **`Ctrl + Shift + I`** (or **`F12`**), Command Palette with **`Ctrl + K`**, Ghost Mode with **`Ctrl + Shift + G`**, and Split-View with **`Ctrl + Click`** or **`Ctrl + \`**.
 
+### Linux (All Distros — x86_64 & ARM64)
+
+- **Universal `.AppImage` (Arch, Fedora, Ubuntu, Debian, NixOS, openSUSE, Void, etc.):** Download **`AirCord-0.5.0-linux-x86_64.AppImage`** (or `aarch64`), `chmod +x`, and run.
+- **Universal `.tar.gz` Installer (with automatic GitHub updates, no root required):**
+  ```bash
+  curl -sfL https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.tar.gz | tar -xz && ./AirCord-0.5.0-linux-x86_64/install.sh
+  ```
+- **Debian / Ubuntu / Mint / Pop!_OS (`.deb`):** `sudo apt install ./aircord_0.5.0_amd64.deb` (or `arm64`).
+- **Fedora / RHEL / openSUSE (`.rpm`):** `sudo dnf install ./aircord-0.5.0-1.x86_64.rpm` (or `aarch64`).
+
 ### Build From Source
 
 ```bash
@@ -182,6 +193,10 @@ LOCAL_ARCH_ONLY=1 packaging/macos/package.sh target/release/rustcord
 
 # Windows (Developer Command Prompt / PowerShell with LLVM + NASM)
 build-installer.cmd
+
+# Linux
+cargo build --release -p rustcord
+sh packaging/linux/package.sh
 ```
 
 ---

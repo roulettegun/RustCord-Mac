@@ -1,10 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=RustCord
+Name=AirCord
 GenericName=Discord Client
-Comment=A lightweight, native Discord client
-Exec=rustcord
+Comment=As light as air. Native Rust Discord client for Linux
+Exec=rustcord %u
 Icon=rustcord
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
+MimeType=x-scheme-handler/discord;
 StartupWMClass=rustcord
