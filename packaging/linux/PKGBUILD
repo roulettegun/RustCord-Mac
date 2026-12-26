@@ -1,0 +1,35 @@
+# Maintainer: Revan (roulettegun) <https://github.com/roulettegun/AirCord>
+pkgname=aircord-bin
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="AirCord — As light as air. Native Rust Discord client for Linux (zero Electron)"
+arch=('x86_64' 'aarch64')
+url="https://roulettegun.github.io/AirCord/"
+license=('custom:PolyForm-Noncommercial-1.0.0')
+depends=('gtk3' 'webkit2gtk-4.1' 'alsa-lib' 'dbus' 'gstreamer' 'gst-plugins-base-libs')
+optdepends=(
+    'libsecret: store Discord login token in system keyring'
+    'gnome-keyring: GNOME Secret Service keyring backend'
+    'kwallet: KDE Wallet Secret Service keyring backend'
+    'gst-plugins-good: additional video/audio codec playback'
+    'gst-libav: H.264 / MP4 inline video playback'
+)
+provides=('aircord' 'rustcord')
+conflicts=('aircord' 'rustcord' 'rustcord-bin')
+source_x86_64=("https://github.com/roulettegun/AirCord/releases/download/v${pkgver}/AirCord-${pkgver}-linux-x86_64.tar.gz")
+source_aarch64=("https://github.com/roulettegun/AirCord/releases/download/v${pkgver}/AirCord-${pkgver}-linux-aarch64.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+    cd "${srcdir}/AirCord-${pkgver}-linux-${CARCH}"
+
+    install -Dm755 rustcord "${pkgdir}/usr/bin/rustcord"
+    ln -s rustcord "${pkgdir}/usr/bin/aircord"
+    install -Dm644 rustcord.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/rustcord.png"
+    sed 's|^Exec=.*|Exec=/usr/bin/rustcord %u|' rustcord.desktop \
+        > "${pkgdir}/usr/share/applications/rustcord.desktop"
+    chmod 644 "${pkgdir}/usr/share/applications/rustcord.desktop"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    install -Dm644 THIRD_PARTY_NOTICES.md "${pkgdir}/usr/share/doc/${pkgname}/THIRD_PARTY_NOTICES.md"
+}

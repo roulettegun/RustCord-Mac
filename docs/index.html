@@ -539,7 +539,7 @@
               <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0.exe">Windows (.exe)</a>
               <a class="btn-secondary" href="#linux-install">Linux</a>
             </div>
-            <div class="meta-line">macOS arm64 · Windows x64/ARM64 · Linux AppImage/deb/rpm/tar.gz</div>
+            <div class="meta-line">macOS .dmg · Windows .exe · Linux .iso / .AppImage / Arch .pkg.tar.zst / .deb / .rpm</div>
           </div>
         </div>
 
@@ -680,26 +680,27 @@
           </div>
 
           <div class="card" id="linux-install">
-            <h3>Linux (All Distros)</h3>
-            <p>Built on glibc 2.35 + WebKitGTK 4.1 + GStreamer — runs on Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch, Mint, Pop!_OS, openSUSE, and NixOS (x86_64 &amp; ARM64).</p>
+            <h3>Linux (Arch &amp; All Distros)</h3>
+            <p>Built on glibc 2.35 + WebKitGTK 4.1 + GStreamer — mountable <code>.iso</code> disk image, universal <code>.AppImage</code>, native Arch <code>.pkg.tar.zst</code>, <code>.deb</code>, <code>.rpm</code>, and <code>.tar.gz</code> (x86_64 &amp; ARM64).</p>
             <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
-              <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.AppImage">
+              <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.iso">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12"></path>
                   <path d="m7 10 5 5 5-5"></path>
                   <path d="M5 21h14"></path>
                 </svg>
-                <span>AppImage</span>
+                <span>Disk Image (.iso)</span>
               </a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.AppImage">AppImage</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/aircord-0.5.0-1-x86_64.pkg.tar.zst">Arch (.pkg.tar.zst)</a>
               <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/aircord_0.5.0_amd64.deb">.deb</a>
               <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/aircord-0.5.0-1.x86_64.rpm">.rpm</a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.tar.gz">.tar.gz</a>
             </div>
             <div class="cmd-box">
-              <code id="linux-cmd">curl -sfL https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-linux-x86_64.tar.gz | tar -xz &amp;&amp; ./AirCord-0.5.0-linux-x86_64/install.sh</code>
+              <code id="linux-cmd">curl -sfLO https://github.com/roulettegun/AirCord/releases/download/v0.5.0/aircord-0.5.0-1-x86_64.pkg.tar.zst &amp;&amp; sudo pacman -U aircord-0.5.0-1-x86_64.pkg.tar.zst</code>
               <button class="copy-btn" type="button" onclick="copyCmd('linux-cmd', this)">Copy</button>
             </div>
-            <div class="sha-line">ARM64 builds (.AppImage, .deb, .rpm, .tar.gz) are on the <a href="https://github.com/roulettegun/AirCord/releases/tag/v0.5.0" style="text-decoration: underline;">v0.5.0 release page</a>.</div>
+            <div class="sha-line">Non-Arch universal installer: <code>tar.gz</code> + <code>install.sh</code> and all ARM64 builds are on the <a href="https://github.com/roulettegun/AirCord/releases/tag/v0.5.0" style="text-decoration: underline;">v0.5.0 release page</a>.</div>
           </div>
         </div>
       </section>
