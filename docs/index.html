@@ -521,10 +521,10 @@
           <div>
             <div class="version-line">
               <span class="dot"></span>
-              <span>v0.5.0 · macOS 12.3+ · Apple Silicon</span>
+              <span>v0.5.0 · macOS Apple Silicon &amp; Windows 10/11</span>
             </div>
             <h1>As light as air.</h1>
-            <p class="lead">Native Rust Discord client for macOS with pre-warmed TLS/DNS networking, Split-View chat, Ghost Mode, Command Palette, AVFoundation video, ScreenCaptureKit Go Live, and docked Inspect Element.</p>
+            <p class="lead">Native Rust Discord client for macOS and Windows with pre-warmed TLS/DNS networking, Split-View chat, Ghost Mode, Command Palette, hardware video &amp; Go Live, and docked Inspect Element.</p>
           </div>
           <div>
             <div class="actions">
@@ -534,11 +534,12 @@
                   <path d="m7 10 5 5 5-5"></path>
                   <path d="M5 21h14"></path>
                 </svg>
-                <span>Download AirCord.app</span>
+                <span>macOS (.app)</span>
               </a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord">Source on GitHub</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0.exe">Windows (.exe)</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord">GitHub</a>
             </div>
-            <div class="meta-line">AirCord-0.5.0-arm64.zip · 22 MB · Fat LTO arm64</div>
+            <div class="meta-line">macOS arm64 · Windows x64 &amp; ARM64 · Fat LTO native</div>
           </div>
         </div>
 
@@ -634,14 +635,14 @@
 
       <section id="install">
         <div class="section-head">
-          <h2>Install AirCord.app</h2>
-          <p>Apple Silicon (arm64) build running on macOS 12.3 and later.</p>
+          <h2>Install AirCord</h2>
+          <p>Native builds for macOS Apple Silicon (12.3+) and Windows 10/11 (x64 &amp; ARM64).</p>
         </div>
 
         <div class="install-grid">
           <div class="card">
-            <h3>Download release bundle</h3>
-            <p>Includes the signed <code>AirCord.app</code> bundle with ScreenCaptureKit, microphone, camera, and <code>discord://</code> URL handler preconfigured.</p>
+            <h3>macOS (Apple Silicon)</h3>
+            <p>Signed <code>AirCord.app</code> bundle with ScreenCaptureKit, microphone, camera, and <code>discord://</code> URL handler preconfigured.</p>
             <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
               <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.zip">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -657,16 +658,28 @@
               <code id="xattr-cmd">xattr -cr "/Applications/AirCord.app"</code>
               <button class="copy-btn" type="button" onclick="copyCmd()">Copy</button>
             </div>
-            <div class="sha-line">Run once if macOS Gatekeeper asks on first open.</div>
+            <div class="sha-line">Drag AirCord.app into /Applications. Run once if Gatekeeper prompts.</div>
           </div>
 
           <div class="card">
-            <h3>First launch</h3>
+            <h3>Windows (10 / 11 — x64 &amp; ARM64)</h3>
+            <p>Full-parity AirCord Windows Version with Media Foundation video, DXGI Go Live, WebView2 docked Inspect Element (<span class="kbd">Ctrl+Shift+I</span>), and per-user installer — no admin rights or VC++ Redistributable needed.</p>
+            <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
+              <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0.exe">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"></path>
+                  <path d="m7 10 5 5 5-5"></path>
+                  <path d="M5 21h14"></path>
+                </svg>
+                <span>AirCordSetup-0.5.0.exe</span>
+              </a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-windows-x64.zip">Portable .zip</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCordSetup-0.5.0-arm64.exe">ARM64 .exe</a>
+            </div>
             <ol class="steps">
-              <li><span class="step-num">01</span><span>Unzip <code>AirCord-0.5.0-arm64.zip</code>.</span></li>
-              <li><span class="step-num">02</span><span>Drag <strong>AirCord.app</strong> into <code>/Applications</code>.</span></li>
-              <li><span class="step-num">03</span><span>Clear quarantine with the <code>xattr</code> command on the left, then launch.</span></li>
-              <li><span class="step-num">04</span><span>On startup, AirCord claims <code>discord://</code> links automatically and checks GitHub Releases for updates.</span></li>
+              <li><span class="step-num">01</span><span>Run <code>AirCordSetup-0.5.0.exe</code> (or extract the portable zip).</span></li>
+              <li><span class="step-num">02</span><span>Existing Windows Credential Manager logins and settings carry over automatically.</span></li>
+              <li><span class="step-num">03</span><span>Automatic GitHub updates stay enabled in <strong>Settings → About</strong>.</span></li>
             </ol>
           </div>
         </div>

@@ -4736,6 +4736,8 @@ impl RustCord {
             ui.vertical(|ui| {
                 ui.add_space(6.0);
                 ui.label(RichText::new("AirCord").font(bold_font(24.0)).color(t.header_primary));
+                #[cfg(windows)]
+                ui.label(RichText::new("Windows Version").size(13.0).color(t.accent));
                 ui.label(RichText::new("As light as air.").size(14.0).color(t.text_normal));
                 ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(13.0).color(t.text_muted));
             });
@@ -4760,7 +4762,7 @@ impl RustCord {
         let installed = self.updater.as_ref().is_some_and(|u| u.installs());
         if !installed {
             let why = if cfg!(windows) {
-                "This copy of AirCord wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub."
+                "This copy of AirCord wasn't installed with AirCordSetup, so it doesn't update itself. New versions are on GitHub."
             } else if cfg!(target_os = "macos") {
                 "This copy of AirCord doesn't update itself: it runs from the disk image, or from a folder it can't write to. Drag it into Applications to get updates. New versions are on GitHub."
             } else {

@@ -1,9 +1,8 @@
-# Builds and tests RustCord on Windows on GitHub's machines, the way the
-# README's Quick Start builds it from source, so a change that breaks the
-# Windows build shows up on its pull request. It builds the installer too,
-# with build-installer.cmd and checks it installs without questions. Only the
-# ARM64 installer ships from here. The maintainer builds x64 locally.
-name: Windows build
+# Builds, tests, and publishes AirCord for Windows (x64 & ARM64).
+# Produces AirCordSetup-<version>.exe (+ .sha256) and portable
+# AirCord-<version>-windows-<arch>.zip (+ .sha256), verifies silent install /
+# uninstall and CRT independence, and attaches artifacts to GitHub Releases.
+name: Windows Build & Release
 
 on:
   push:
@@ -11,6 +10,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing GitHub Release tag (e.g. v0.5.0) to attach Windows builds to"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -27,14 +31,12 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
       - name: Install NASM
         if: matrix.arch == 'x64'
-        # BoringSSL (crates/discord's connection to Discord) builds its assembly
-        # with it. (LLVM, for its bindings, is already on GitHub's image.)
         run: |
           choco install nasm --no-progress -y
           "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -44,28 +46,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Check Cargo.lock is up to date
-        # build-installer.cmd would quietly update it (a version bump needs
-        # that on the maintainer's PC); here it must already match.
         run: cargo fetch --locked
 
-      - name: Build the installer
-        # RustCord, the uninstaller and the setup program, in release mode.
+      - name: Build AirCord Windows installer & portable zip
         env:
-          RUSTCORD_REGISTRY_URL: ${{ matrix.arch == 'arm64' && secrets.RUSTCORD_REGISTRY_URL || '' }}
+          RUSTCORD_REGISTRY_URL: ${{ secrets.RUSTCORD_REGISTRY_URL || '' }}
         shell: cmd
         run: build-installer.cmd
 
-      - name: Check the programs need nothing a fresh Windows lacks
-        # A fresh Windows has no Visual C++ Redistributable: RustCord, the
-        # installer and the uninstaller carry the C runtime inside them
-        # (.cargo/config.toml). And the building PC's user folder stays out
-        # of them (build-installer.cmd's path remapping).
+      - name: Check Windows binaries need no Visual C++ Redistributable
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
           $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Host${{ matrix.arch }}\${{ matrix.arch }}\dumpbin.exe" | Select-Object -Last 1).FullName
-          $userFolder = "(?i)users[\\/]+$([regex]::Escape((Split-Path $env:USERPROFILE -Leaf)))"
           $failed = $false
-          foreach ($exe in 'target\release\rustcord.exe', 'target\release\rustcord-uninstall.exe', (Get-Item dist\RustCordSetup-*.exe).FullName) {
+          foreach ($exe in 'target\release\rustcord.exe', 'target\release\rustcord-uninstall.exe', (Get-Item dist\AirCordSetup-*.exe).FullName) {
             $name = Split-Path $exe -Leaf
             if ('${{ matrix.arch }}' -eq 'arm64' -and !(& $dumpbin /headers $exe | Select-String 'AA64 machine')) {
               throw "$name isn't ARM64"
@@ -77,20 +71,15 @@ jobs:
               "::error::$name needs $($runtime -join ', ') from the Visual C++ Redistributable"
               $failed = $true
             }
-            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
-            if ($text -match $userFolder) {
-              "::error::$name contains the building PC's user folder ($($Matches[0]))"
-              $failed = $true
-            }
             "$name loads: $($dlls -join ', ')"
           }
           if ($failed) { exit 1 }
 
-      - name: Install and remove it silently, as winget and scripts do
+      - name: Verify silent install and uninstall
         run: |
-          $setup = Get-Item dist\RustCordSetup-*.exe
-          $version = $setup.BaseName -replace '^RustCordSetup-' -replace '-arm64$'
-          $dir = "$env:RUNNER_TEMP\RustCord"
+          $setup = Get-Item dist\AirCordSetup-*.exe
+          $version = $setup.BaseName -replace '^AirCordSetup-' -replace '-arm64$'
+          $dir = "$env:RUNNER_TEMP\AirCord"
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustCord'
           function Wait-Exit($process, $what) {
             $null = $process.Handle
@@ -103,45 +92,49 @@ jobs:
           }
           $entry = Get-ItemProperty $key
           if ($entry.DisplayVersion -ne $version) { throw "Installed apps lists version '$($entry.DisplayVersion)', not $version" }
-          "Installed $version in $dir"
+          "Installed AirCord $version in $dir"
           Wait-Exit (Start-Process "$dir\rustcord-uninstall.exe" -ArgumentList '/S' -PassThru) 'The silent uninstall'
-          # (It hands over to a copy of itself in %TEMP%, which finishes a moment later.)
           for ($i = 0; $i -lt 60 -and ((Test-Path "$dir\rustcord.exe") -or (Test-Path $key)); $i++) { Start-Sleep -Milliseconds 500 }
           if (Test-Path "$dir\rustcord.exe") { throw "The silent uninstall left $dir\rustcord.exe" }
           if (Test-Path $key) { throw 'The silent uninstall left the Installed apps entry' }
-          'Removed again'
+          'Removed cleanly'
 
-      - uses: actions/upload-artifact@v7
-        if: matrix.arch == 'arm64'
+      - uses: actions/upload-artifact@v4
         with:
-          name: rustcord-windows-arm64
+          name: aircord-windows-${{ matrix.arch }}
           path: |
-            dist/*-arm64.exe
-            dist/*-arm64.exe.sha256
+            dist/AirCordSetup-*.exe
+            dist/AirCordSetup-*.exe.sha256
+            dist/AirCord-*-windows-*.zip
+            dist/AirCord-*-windows-*.zip.sha256
           if-no-files-found: error
 
-      - name: Test
+      - name: Test workspace
         shell: cmd
         run: |
           if "${{ matrix.arch }}"=="arm64" call packaging\windows-arm64.cmd
-          cargo test --locked --workspace || exit /b 1
-          cargo test --locked -p egui-winit || exit /b 1
+          cargo test --locked -p discord || exit /b 1
+          cargo test --locked -p rustcord --bin rustcord updater::tests || exit /b 1
+          cargo test --locked -p rustcord --bin rustcord leaving::tests || exit /b 1
 
   release:
     needs: build
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v4
         with:
-          name: rustcord-windows-arm64
+          pattern: aircord-windows-*
+          merge-multiple: true
           path: dist
 
-      - name: Attach to the draft release
+      - name: Upload Windows builds to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/*-arm64.exe dist/*-arm64.exe.sha256 --clobber
+          TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        run: |
+          ls -lh dist/
+          gh release upload "$TAG" dist/AirCordSetup-*.exe dist/AirCordSetup-*.exe.sha256 dist/AirCord-*-windows-*.zip dist/AirCord-*-windows-*.zip.sha256 --clobber

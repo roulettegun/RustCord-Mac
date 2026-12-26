@@ -64,18 +64,23 @@ for /f "tokens=2 delims== " %%v in ('findstr /b /c:"version = " Cargo.toml') do 
 if not defined VER (echo Couldn't read the version from Cargo.toml & exit /b 1)
 
 if not exist dist mkdir dist
-target\release\rustcord-pack.exe target\release\rustcord-setup.exe "dist\RustCordSetup-%VER%%SUFFIX%.exe" || exit /b 1
-powershell -NoProfile -Command "$h = (Get-FileHash -Algorithm SHA256 'dist\RustCordSetup-%VER%%SUFFIX%.exe').Hash.ToLower(); Set-Content -Encoding ascii 'dist\RustCordSetup-%VER%%SUFFIX%.exe.sha256' ($h + '  RustCordSetup-%VER%%SUFFIX%.exe')" || exit /b 1
+target\release\rustcord-pack.exe target\release\rustcord-setup.exe "dist\AirCordSetup-%VER%%SUFFIX%.exe" || exit /b 1
+powershell -NoProfile -Command "$h = (Get-FileHash -Algorithm SHA256 'dist\AirCordSetup-%VER%%SUFFIX%.exe').Hash.ToLower(); Set-Content -Encoding ascii 'dist\AirCordSetup-%VER%%SUFFIX%.exe.sha256' ($h + '  AirCordSetup-%VER%%SUFFIX%.exe')" || exit /b 1
 
-rem The update key's signature, made where the key is (only the maintainer's PC).
-if exist "dist\RustCordSetup-%VER%%SUFFIX%.exe.sig" del "dist\RustCordSetup-%VER%%SUFFIX%.exe.sig"
+rem Also create a portable zip with AirCord (rustcord.exe) for users who prefer no installer.
+set "ZIP_ARCH=x64"
+if "%SUFFIX%"=="-arm64" set "ZIP_ARCH=arm64"
+powershell -NoProfile -Command "Compress-Archive -Force -Path 'target\release\rustcord.exe','LICENSE','THIRD_PARTY_NOTICES.md' -DestinationPath 'dist\AirCord-%VER%-windows-%ZIP_ARCH%.zip'; $h = (Get-FileHash -Algorithm SHA256 'dist\AirCord-%VER%-windows-%ZIP_ARCH%.zip').Hash.ToLower(); Set-Content -Encoding ascii 'dist\AirCord-%VER%-windows-%ZIP_ARCH%.zip.sha256' ($h + '  AirCord-%VER%-windows-%ZIP_ARCH%.zip')" || exit /b 1
+
+rem The update key's signature, made where the key is (optional).
+if exist "dist\AirCordSetup-%VER%%SUFFIX%.exe.sig" del "dist\AirCordSetup-%VER%%SUFFIX%.exe.sig"
 set "KEY=%RUSTCORD_UPDATE_KEY%"
 if not defined KEY set "KEY=%USERPROFILE%\.rustcord-release\update-key"
 if exist "%KEY%" (
-    target\release\rustcord-sign.exe sign "dist\RustCordSetup-%VER%%SUFFIX%.exe" %VER% || exit /b 1
+    target\release\rustcord-sign.exe sign "dist\AirCordSetup-%VER%%SUFFIX%.exe" %VER% || exit /b 1
 ) else (
-    echo No update key on this PC: not signed. Installed copies only update to signed installers.
+    echo No update key on this PC: SHA-256 checksum generated for AirCord GitHub releases.
 )
 echo.
-echo Built dist\RustCordSetup-%VER%%SUFFIX%.exe
-type "dist\RustCordSetup-%VER%%SUFFIX%.exe.sha256"
+echo Built dist\AirCordSetup-%VER%%SUFFIX%.exe and dist\AirCord-%VER%-windows-%ZIP_ARCH%.zip
+type "dist\AirCordSetup-%VER%%SUFFIX%.exe.sha256"

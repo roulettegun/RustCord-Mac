@@ -13,8 +13,10 @@ Native Discord client for macOS, written in Rust — built on Apple Silicon with
 
 [![Release](https://img.shields.io/github/v/release/roulettegun/AirCord?style=flat-square&color=F04E23&label=release)](https://github.com/roulettegun/AirCord/releases)
 [![macOS](https://img.shields.io/badge/macOS-12.3%2B%20Apple%20Silicon-111317?style=flat-square&logo=apple&logoColor=white)](https://github.com/roulettegun/AirCord/releases)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64%20%26%20ARM64-111317?style=flat-square&logo=windows&logoColor=white)](https://github.com/roulettegun/AirCord/releases)
 [![Rust](https://img.shields.io/badge/rust-stable-F04E23?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![CI](https://img.shields.io/github/actions/workflow/status/roulettegun/AirCord/macos-release.yml?style=flat-square&label=build)](https://github.com/roulettegun/AirCord/actions)
+[![macOS CI](https://img.shields.io/github/actions/workflow/status/roulettegun/AirCord/macos-release.yml?style=flat-square&label=macOS%20build)](https://github.com/roulettegun/AirCord/actions)
+[![Windows CI](https://img.shields.io/github/actions/workflow/status/roulettegun/AirCord/windows.yml?style=flat-square&label=Windows%20build)](https://github.com/roulettegun/AirCord/actions)
 [![Website](https://img.shields.io/badge/site-roulettegun.github.io%2FAirCord-181B22?style=flat-square&logo=githubpages&logoColor=white)](https://roulettegun.github.io/AirCord/)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-3f3f46?style=flat-square)](LICENSE)
 
@@ -154,7 +156,9 @@ AirCord renders the entire interface natively on Apple Silicon with Metal-backed
 
 ---
 
-## Install (macOS Apple Silicon)
+## Install
+
+### macOS (Apple Silicon)
 
 1. Download **`AirCord-0.5.0-arm64.zip`** from [Releases](https://github.com/roulettegun/AirCord/releases) or [roulettegun.github.io/AirCord](https://roulettegun.github.io/AirCord/).
 2. Unzip and drag **`AirCord.app`** into `/Applications`.
@@ -163,11 +167,21 @@ AirCord renders the entire interface natively on Apple Silicon with Metal-backed
    xattr -cr "/Applications/AirCord.app"
    ```
 
+### Windows (10 / 11 — x64 & ARM64)
+
+1. Download **`AirCordSetup-0.5.0.exe`** (installer) or **`AirCord-0.5.0-windows-x64.zip`** (portable) from [Releases](https://github.com/roulettegun/AirCord/releases).
+2. Run **`AirCordSetup-0.5.0.exe`** — installs per-user with zero admin prompt, registers shortcuts & auto-updates, and preserves existing Windows Credential Manager logins.
+3. Inspect Element opens with **`Ctrl + Shift + I`** (or **`F12`**), Command Palette with **`Ctrl + K`**, Ghost Mode with **`Ctrl + Shift + G`**, and Split-View with **`Ctrl + Click`** or **`Ctrl + \`**.
+
 ### Build From Source
 
 ```bash
+# macOS
 cargo build --release -p rustcord -p nowplaying-mac-helper
 LOCAL_ARCH_ONLY=1 packaging/macos/package.sh target/release/rustcord
+
+# Windows (Developer Command Prompt / PowerShell with LLVM + NASM)
+build-installer.cmd
 ```
 
 ---

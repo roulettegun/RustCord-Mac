@@ -30,15 +30,15 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowExW, GetWindowThreadProcessId, PostMessageW, RegisterWindowMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_CLOSE};
 
-pub const APP: &str = "RustCord";
+pub const APP: &str = "AirCord";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const EXE: &str = "rustcord.exe";
 pub const UNINSTALLER: &str = "rustcord-uninstall.exe";
-/// RustCord's home page (its repository), and what it is in one line (the
-/// repository's description): the website and comment that Installed apps
-/// and uninstaller tools show next to RustCord.
-pub const WEBSITE: &str = "https://github.com/VRonGitHub/RustCord";
-pub const DESCRIPTION: &str = "Lightweight native Discord client for Windows, Linux and macOS, written in Rust. No Electron, no browser engine.";
+/// AirCord's home page (its repository), and what it is in one line: the
+/// website and comment that Installed apps and uninstaller tools show next
+/// to AirCord.
+pub const WEBSITE: &str = "https://github.com/roulettegun/AirCord";
+pub const DESCRIPTION: &str = "As light as air. Native Rust Discord client for Windows and macOS. No Electron, no browser engine.";
 /// RustCord's font for the installer's window (Hanken Grotesk, the files the
 /// app builds in from apps/rustcord/fonts/hanken-grotesk), packed next to the
 /// programs: `fonts/<file>` in the archive.
