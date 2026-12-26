@@ -160,8 +160,8 @@ AirCord renders the entire interface natively on Apple Silicon with Metal-backed
 
 ### macOS (Apple Silicon)
 
-1. Download **`AirCord-0.5.0-arm64.zip`** from [Releases](https://github.com/roulettegun/AirCord/releases) or [roulettegun.github.io/AirCord](https://roulettegun.github.io/AirCord/).
-2. Unzip and drag **`AirCord.app`** into `/Applications`.
+1. Download **`AirCord-0.5.0-arm64.dmg`** (styled drag-to-Applications installer) or **`AirCord-0.5.0-arm64.zip`** from [Releases](https://github.com/roulettegun/AirCord/releases) or [roulettegun.github.io/AirCord](https://roulettegun.github.io/AirCord/).
+2. Open the DMG and drag **`AirCord.app`** into **`Applications`**.
 3. If macOS Gatekeeper prompts on first launch, run:
    ```bash
    xattr -cr "/Applications/AirCord.app"

@@ -1,0 +1,201 @@
+<!-- packaging/macos/dmg-background.html -->
+<!-- Code-crafted, unslopped macOS DMG installer background (660x440 logical, rendered at 1x + 2x HiDPI TIFF). -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AirCord DMG Background</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 660px;
+      height: 440px;
+      overflow: hidden;
+      background-color: #0B0D10;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .canvas {
+      position: relative;
+      width: 660px;
+      height: 440px;
+      background-color: #0B0D10;
+      background-image:
+        radial-gradient(ellipse 74% 66% at 50% 38%, #141820 0%, #0B0D10 74%);
+      overflow: hidden;
+    }
+
+    .diagonals {
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        -28deg,
+        transparent 0px,
+        transparent 39px,
+        rgba(255, 255, 255, 0.024) 39px,
+        rgba(255, 255, 255, 0.024) 40px
+      );
+    }
+
+    .header {
+      position: absolute;
+      top: 32px;
+      left: 0;
+      right: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .title {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: #F2F4F8;
+      line-height: 1;
+    }
+
+    .ver {
+      font-family: "SF Mono", ui-monospace, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 500;
+      color: #F04E23;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #13161B;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      transform: translateY(-2px);
+    }
+
+    .subtitle {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+      font-size: 13px;
+      font-weight: 400;
+      color: #8B929E;
+    }
+
+    /* Left icon bay: centered exactly at (176, 224) matching Finder icon {176, 224} */
+    .bay-left {
+      position: absolute;
+      left: 96px;
+      top: 138px;
+      width: 160px;
+      height: 176px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.022);
+      border: 1px solid rgba(255, 255, 255, 0.075);
+    }
+
+    /* Right drop bay: centered exactly at (484, 224) matching Finder Applications {484, 224} */
+    .bay-right {
+      position: absolute;
+      left: 404px;
+      top: 138px;
+      width: 160px;
+      height: 176px;
+      border-radius: 20px;
+      background: rgba(240, 78, 35, 0.032);
+      border: 1.5px dashed rgba(240, 78, 35, 0.42);
+    }
+
+    /* Center directional arrow connecting left bay -> right bay */
+    .arrow-wrap {
+      position: absolute;
+      left: 256px;
+      top: 138px;
+      width: 148px;
+      height: 176px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .arrow-track {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .arrow-line {
+      width: 56px;
+      height: 1.5px;
+      background: linear-gradient(to right, rgba(255, 255, 255, 0.14), #F04E23);
+      border-radius: 1px;
+    }
+
+    .arrow-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 17px;
+      background: #13161B;
+      border: 1px solid rgba(240, 78, 35, 0.52);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .arrow-hint {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      color: #8B929E;
+    }
+
+    .footer {
+      position: absolute;
+      bottom: 24px;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+      font-size: 12px;
+      color: #6E7582;
+    }
+
+    .footer span {
+      color: #9AA2B0;
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="diagonals"></div>
+
+    <div class="header">
+      <div class="title-row">
+        <span class="title">AirCord</span>
+        <span class="ver">0.5.0</span>
+      </div>
+      <div class="subtitle">As light as air.</div>
+    </div>
+
+    <div class="bay-left"></div>
+    <div class="bay-right"></div>
+
+    <div class="arrow-wrap">
+      <div class="arrow-track">
+        <div class="arrow-line"></div>
+        <div class="arrow-badge">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F04E23" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14"></path>
+            <path d="m13 6 6 6-6 6"></path>
+          </svg>
+        </div>
+      </div>
+      <div class="arrow-hint">Drag to install</div>
+    </div>
+
+    <div class="footer">Drag <span>AirCord</span> into <span>Applications</span> · macOS Apple Silicon</div>
+  </div>
+</body>
+</html>
