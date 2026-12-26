@@ -2536,8 +2536,7 @@ impl RustCord {
             }
         } else if out.edit_profile {
             self.profile = None;
-            self.settings_tab = crate::app::SettingsTab::Profiles;
-            self.settings_open = true;
+            self.open_profile_editor(None);
         } else if !menu_open && self.profile_more.is_none() && ((area.response.clicked_elsewhere() && ctx.cumulative_pass_nr() > opened + 1) || ctx.input(|i| i.key_pressed(Key::Escape))) {
             self.profile = None;
         }
@@ -3248,9 +3247,8 @@ impl RustCord {
             self.open_custom_status_dialog();
         } else if out.edit_profile {
             self.account_menu = None;
-            // Straight to Profiles, as Discord's Edit Profile does.
-            self.settings_tab = crate::app::SettingsTab::Profiles;
-            self.settings_open = true;
+            // Straight to Main Profile, as Discord's Edit Profile does.
+            self.open_profile_editor(None);
         } else if (clicked_outside && ctx.cumulative_pass_nr() > opened + 1) || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.account_menu = None;
         }

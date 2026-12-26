@@ -72,6 +72,8 @@ mod video;
 #[cfg(target_os = "macos")]
 mod video_macos;
 mod devtools;
+mod radar;
+mod vault;
 mod wallpaper_filter;
 mod window_frame;
 mod window_buttons;
@@ -159,13 +161,7 @@ fn main() -> eframe::Result<()> {
     let backend = backend::Backend::spawn(demo);
     let launch = app::Launch::begin(&backend, demo);
 
-    let app_title = if cfg!(target_os = "macos") {
-        if demo { "RustCord Mac (demo)" } else { "RustCord Mac" }
-    } else if demo {
-        "RustCord (demo)"
-    } else {
-        "RustCord"
-    };
+    let app_title = if demo { "AirCord (demo)" } else { "AirCord" };
     let viewport = egui::ViewportBuilder::default()
         .with_title(app_title)
         // Linux: matches rustcord.desktop, so the dock shows RustCord's icon.
@@ -203,7 +199,7 @@ fn main() -> eframe::Result<()> {
     }
 
     let result = eframe::run_native(
-        if cfg!(target_os = "macos") { "RustCord Mac" } else { "RustCord" },
+        "AirCord",
         options,
         Box::new(move |cc| {
             #[cfg(target_os = "linux")]
@@ -219,8 +215,8 @@ fn main() -> eframe::Result<()> {
     // No icon left behind in the notification area.
     tray::remove();
     match &result {
-        Ok(()) => log::info!("RustCord exited normally (window closed)"),
-        Err(e) => log::error!("RustCord exited with an error: {e}"),
+        Ok(()) => log::info!("AirCord exited normally (window closed)"),
+        Err(e) => log::error!("AirCord exited with an error: {e}"),
     }
     result
 }

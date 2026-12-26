@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RustCord Mac — Native Discord for macOS</title>
-  <meta name="description" content="A native Discord client for macOS built in Rust. AVFoundation video, ScreenCaptureKit Go Live, VideoToolbox H.264, in-app Inspect Element, and automatic discord:// link routing.">
-  <meta property="og:title" content="RustCord Mac">
-  <meta property="og:description" content="Native Discord client for macOS, written in Rust.">
+  <title>AirCord — As light as air.</title>
+  <meta name="description" content="AirCord: As light as air. A native Rust Discord client for macOS Apple Silicon with pre-warmed TLS/DNS networking, AVFoundation video, ScreenCaptureKit Go Live, Split-View chat, Ghost Mode, and docked Inspect Element.">
+  <meta property="og:title" content="AirCord — As light as air.">
+  <meta property="og:description" content="Native Discord client for macOS, written in Rust. Zero Electron.">
   <meta property="og:image" content="screenshots/banner.png">
-  <link rel="icon" type="image/svg+xml" href="screenshots/rustcord.svg">
+  <link rel="icon" type="image/svg+xml" href="screenshots/aircord.svg">
   <style>
     :root {
-      --bg: #090a0c;
-      --surface: #111216;
-      --surface-hover: #17191f;
+      --bg: #0b0d10;
+      --surface: #13161b;
+      --surface-hover: #191d24;
       --border: rgba(255, 255, 255, 0.08);
       --border-strong: rgba(255, 255, 255, 0.14);
-      --text: #f4f5f7;
-      --text-secondary: #a1a6b0;
-      --text-muted: #6f7580;
-      --accent: #f74c00;
-      --accent-ink: #0a0b0d;
+      --text: #f2f4f8;
+      --text-secondary: #9aa2b0;
+      --text-muted: #6e7582;
+      --accent: #f04e23;
+      --accent-ink: #0b0d10;
       --radius-sm: 8px;
       --radius-md: 12px;
       --radius-lg: 16px;
-      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
+      --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
     }
 
@@ -52,12 +52,11 @@
       padding: 0 24px;
     }
 
-    /* Navigation */
     header {
       position: sticky;
       top: 0;
       z-index: 40;
-      background: rgba(9, 10, 12, 0.88);
+      background: rgba(11, 13, 16, 0.88);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
@@ -75,15 +74,16 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      font-size: 15px;
+      font-size: 16px;
       font-weight: 600;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.015em;
     }
 
     .brand img {
-      width: 24px;
-      height: 24px;
+      width: 26px;
+      height: 26px;
       display: block;
+      border-radius: 6px;
     }
 
     .nav-links {
@@ -108,7 +108,6 @@
 
     .nav-cta:hover { background: #ffffff; }
 
-    /* Hero */
     .hero {
       padding: 72px 0 56px;
     }
@@ -221,7 +220,6 @@
       display: block;
     }
 
-    /* Specs strip */
     .specs {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -260,7 +258,6 @@
       color: var(--text-muted);
     }
 
-    /* Sections */
     section {
       padding: 72px 0;
       border-bottom: 1px solid var(--border);
@@ -286,7 +283,6 @@
       color: var(--text-secondary);
     }
 
-    /* Asymmetric feature grid */
     .feature-split {
       display: grid;
       grid-template-columns: 1fr 1.15fr;
@@ -346,7 +342,6 @@
       display: block;
     }
 
-    /* Gallery */
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -378,7 +373,6 @@
       color: var(--text-secondary);
     }
 
-    /* Install section */
     .install-grid {
       display: grid;
       grid-template-columns: 1.1fr 0.9fr;
@@ -411,7 +405,7 @@
       gap: 12px;
       padding: 12px 14px;
       border-radius: var(--radius-sm);
-      background: #0a0b0e;
+      background: #090b0e;
       border: 1px solid var(--border);
       font-family: var(--mono);
       font-size: 12px;
@@ -464,7 +458,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* Footer */
     footer {
       padding: 36px 0 48px;
       border-top: 1px solid var(--border);
@@ -507,16 +500,16 @@
     <div class="wrap">
       <nav>
         <a class="brand" href="#">
-          <img src="screenshots/rustcord.svg" alt="RustCord Mac logo">
-          <span>RustCord Mac</span>
+          <img src="screenshots/aircord.svg" alt="AirCord logo">
+          <span>AirCord</span>
         </a>
         <div class="nav-links">
           <a href="#features">Features</a>
           <a href="#gallery">Interface</a>
           <a href="#install">Install</a>
-          <a href="https://github.com/roulettegun/RustCord-Mac">GitHub</a>
+          <a href="https://github.com/roulettegun/AirCord">GitHub</a>
         </div>
-        <a class="nav-cta" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip">Download .app</a>
+        <a class="nav-cta" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.zip">Download .app</a>
       </nav>
     </div>
   </header>
@@ -528,46 +521,46 @@
           <div>
             <div class="version-line">
               <span class="dot"></span>
-              <span>v0.4.53 · macOS 12.3+ · Apple Silicon</span>
+              <span>v0.5.0 · macOS 12.3+ · Apple Silicon</span>
             </div>
-            <h1>Native Discord built in Rust for macOS</h1>
-            <p class="lead">One fast native binary with AVFoundation video, ScreenCaptureKit Go Live, VideoToolbox H.264, in-app Inspect Element, and automatic discord:// link handling.</p>
+            <h1>As light as air.</h1>
+            <p class="lead">Native Rust Discord client for macOS with pre-warmed TLS/DNS networking, Split-View chat, Ghost Mode, Command Palette, AVFoundation video, ScreenCaptureKit Go Live, and docked Inspect Element.</p>
           </div>
           <div>
             <div class="actions">
-              <a class="btn-primary" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip">
+              <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.zip">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12"></path>
                   <path d="m7 10 5 5 5-5"></path>
                   <path d="M5 21h14"></path>
                 </svg>
-                <span>Download RustCord Mac.app</span>
+                <span>Download AirCord.app</span>
               </a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/RustCord-Mac">Source on GitHub</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord">Source on GitHub</a>
             </div>
-            <div class="meta-line">RustCord-Mac-0.4.53-arm64.zip · 25 MB · ad-hoc signed</div>
+            <div class="meta-line">AirCord-0.5.0-arm64.zip · 22 MB · Fat LTO arm64</div>
           </div>
         </div>
 
         <div class="hero-shot">
-          <img src="screenshots/banner.png" alt="RustCord Mac banner">
+          <img src="screenshots/banner.png" alt="AirCord banner">
         </div>
 
         <div class="specs">
           <div class="spec">
             <div class="spec-label">Memory footprint</div>
-            <div class="spec-value accent">27 MB</div>
-            <div class="spec-note">idle vs 520 MB+ Electron</div>
+            <div class="spec-value accent">45 MB</div>
+            <div class="spec-note">vs 520 MB+ Electron</div>
           </div>
           <div class="spec">
-            <div class="spec-label">Processor usage</div>
-            <div class="spec-value">2.0%</div>
-            <div class="spec-note">measured in Process Viewer</div>
+            <div class="spec-label">Download size</div>
+            <div class="spec-value">22 MB</div>
+            <div class="spec-note">Fat LTO native binary</div>
           </div>
           <div class="spec">
             <div class="spec-label">Renderer</div>
             <div class="spec-value">Metal</div>
-            <div class="spec-note">egui GPU-accelerated</div>
+            <div class="spec-note">120 Hz ProMotion egui</div>
           </div>
           <div class="spec">
             <div class="spec-label">Media pipeline</div>
@@ -580,31 +573,31 @@
       <section id="features">
         <div class="section-head">
           <h2>Built directly on Apple frameworks</h2>
-          <p>No Electron runtime, no virtual audio drivers, and no separate debugger window.</p>
+          <p>Zero Electron runtime, instant pre-warmed connections, and native tools built right into the client.</p>
         </div>
 
         <div class="feature-split">
           <div class="feature-list">
             <div class="feature-item">
-              <h3>Inline video and Go Live</h3>
-              <p>Play MP4, MOV, GIFV, and Video Quests with AVFoundation. Share displays or windows at 60 fps with system and per-app audio through ScreenCaptureKit and VideoToolbox.</p>
+              <h3>Command palette &amp; Split-View <span class="kbd">⌘ K</span> <span class="kbd">⌘ \</span></h3>
+              <p>Jump across servers, channels, messages, and actions offline. Pin any second conversation side by side with <span class="kbd">⌘ Click</span>, or toggle Ghost Mode with <span class="kbd">⌘ ⇧ G</span>.</p>
             </div>
             <div class="feature-item">
-              <h3>In-app Inspect Element <span class="kbd">⌘ ⌥ I</span></h3>
-              <p>Opens a right-docked Chromium-style inspector inside the same RustCord Mac window. Pick messages with <span class="kbd">⌘ ⌥ C</span>, edit live DOM text or CSS variables, and auto-restore originals on tab switch.</p>
+              <h3>Resizable Inspect Element <span class="kbd">⌘ ⌥ I</span></h3>
+              <p>Opens a drag-resizable Chromium-style DevTools pane inside the same AirCord window. Pick any element with <span class="kbd">⌘ ⌥ C</span>, edit live text or CSS, and auto-restore originals on tab switch.</p>
             </div>
             <div class="feature-item">
-              <h3>Automatic discord:// routing</h3>
-              <p>Claims the discord:// URL scheme in Info.plist and LaunchServices so browser invites, servers, channels, and bot OAuth flows open in RustCord Mac instead of official Discord.</p>
+              <h3>Inline video, Go Live &amp; 30s Clips <span class="kbd">⌘ ⇧ S</span></h3>
+              <p>Play MP4, MOV, and GIFV with AVFoundation, share screens at 60 fps with system audio via ScreenCaptureKit, auto-compress uploads under 10 MB, and save rolling 30-second voice clips.</p>
             </div>
             <div class="feature-item">
-              <h3>Desktop integration</h3>
-              <p>Menu bar tray, notifications, global Push-to-Talk and mute keybinds, LaunchAgent autostart, NSVisualEffectView vibrancy, and native vector Upload and Poll icons.</p>
+              <h3>Automatic discord:// routing &amp; OTA updates</h3>
+              <p>Claims the discord:// URL scheme so browser invites and OAuth flows open directly in AirCord, and installs verified updates straight from GitHub Releases.</p>
             </div>
           </div>
 
           <div class="panel">
-            <img src="screenshots/process-viewer.png" alt="RustCord Mac built-in Process Viewer showing 27.4 MB memory usage">
+            <img src="screenshots/process-viewer.png" alt="AirCord built-in Process Viewer showing low memory usage">
           </div>
         </div>
       </section>
@@ -612,11 +605,11 @@
       <section id="gallery">
         <div class="section-head">
           <h2>Interface and themes</h2>
-          <p>Real screenshots captured from RustCord Mac.</p>
+          <p>Real screenshots captured from AirCord.</p>
         </div>
 
         <div class="panel" style="margin-bottom: 16px;">
-          <img src="screenshots/chat.png" alt="RustCord Mac chat, channels and member list">
+          <img src="screenshots/chat.png" alt="AirCord chat, channels and member list">
         </div>
 
         <div class="gallery-grid">
@@ -635,45 +628,45 @@
         </div>
 
         <div class="panel">
-          <img src="screenshots/themes.png" alt="RustCord Mac colour themes">
+          <img src="screenshots/themes.png" alt="AirCord colour themes">
         </div>
       </section>
 
       <section id="install">
         <div class="section-head">
-          <h2>Install RustCord Mac.app</h2>
+          <h2>Install AirCord.app</h2>
           <p>Apple Silicon (arm64) build running on macOS 12.3 and later.</p>
         </div>
 
         <div class="install-grid">
           <div class="card">
             <h3>Download release bundle</h3>
-            <p>Includes the ad-hoc signed <code>RustCord Mac.app</code> bundle with ScreenCaptureKit, microphone, and camera usage descriptions preconfigured.</p>
+            <p>Includes the signed <code>AirCord.app</code> bundle with ScreenCaptureKit, microphone, camera, and <code>discord://</code> URL handler preconfigured.</p>
             <div class="actions" style="justify-content: flex-start; margin-bottom: 16px;">
-              <a class="btn-primary" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip">
+              <a class="btn-primary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.zip">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12"></path>
                   <path d="m7 10 5 5 5-5"></path>
                   <path d="M5 21h14"></path>
                 </svg>
-                <span>RustCord-Mac-0.4.53-arm64.zip</span>
+                <span>AirCord-0.5.0-arm64.zip</span>
               </a>
-              <a class="btn-secondary" href="https://github.com/roulettegun/RustCord-Mac/releases/download/v0.4.53/RustCord-Mac-0.4.53-arm64.zip.sha256">SHA-256</a>
+              <a class="btn-secondary" href="https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-arm64.zip.sha256">SHA-256</a>
             </div>
             <div class="cmd-box">
-              <code id="xattr-cmd">xattr -cr "/Applications/RustCord Mac.app"</code>
+              <code id="xattr-cmd">xattr -cr "/Applications/AirCord.app"</code>
               <button class="copy-btn" type="button" onclick="copyCmd()">Copy</button>
             </div>
-            <div class="sha-line">Run once if Gatekeeper warns about the ad-hoc signature.</div>
+            <div class="sha-line">Run once if macOS Gatekeeper asks on first open.</div>
           </div>
 
           <div class="card">
             <h3>First launch</h3>
             <ol class="steps">
-              <li><span class="step-num">01</span><span>Unzip <code>RustCord-Mac-0.4.53-arm64.zip</code>.</span></li>
-              <li><span class="step-num">02</span><span>Drag <strong>RustCord Mac.app</strong> into <code>/Applications</code>.</span></li>
+              <li><span class="step-num">01</span><span>Unzip <code>AirCord-0.5.0-arm64.zip</code>.</span></li>
+              <li><span class="step-num">02</span><span>Drag <strong>AirCord.app</strong> into <code>/Applications</code>.</span></li>
               <li><span class="step-num">03</span><span>Clear quarantine with the <code>xattr</code> command on the left, then launch.</span></li>
-              <li><span class="step-num">04</span><span>On startup, RustCord Mac claims <code>discord://</code> links automatically so browser invites open directly here.</span></li>
+              <li><span class="step-num">04</span><span>On startup, AirCord claims <code>discord://</code> links automatically and checks GitHub Releases for updates.</span></li>
             </ol>
           </div>
         </div>
@@ -684,11 +677,11 @@
   <footer>
     <div class="wrap">
       <div class="footer-inner">
-        <div>RustCord Mac by Revan (roulettegun) · Built on upstream <a href="https://github.com/VRonGitHub/RustCord" style="text-decoration: underline;">VRonGitHub/RustCord</a> · PolyForm Noncommercial 1.0.0</div>
+        <div>AirCord by Revan (roulettegun) · Built on upstream <a href="https://github.com/VRonGitHub/RustCord" style="text-decoration: underline;">VRonGitHub/RustCord</a> · PolyForm Noncommercial 1.0.0</div>
         <div class="footer-links">
-          <a href="https://github.com/roulettegun/RustCord-Mac">Repository</a>
-          <a href="https://github.com/roulettegun/RustCord-Mac/releases">Releases</a>
-          <a href="https://github.com/roulettegun/RustCord-Mac/blob/main/LICENSE">License</a>
+          <a href="https://github.com/roulettegun/AirCord">Repository</a>
+          <a href="https://github.com/roulettegun/AirCord/releases">Releases</a>
+          <a href="https://github.com/roulettegun/AirCord/blob/main/LICENSE">License</a>
         </div>
       </div>
     </div>

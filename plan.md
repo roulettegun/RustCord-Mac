@@ -1,156 +1,111 @@
-# RustCord Mac Full-Parity Fix Plan
+# RustCord Mac — Next-Gen Feature Roadmap (`plan.md`)
 
-## Goal
-Bring RustCord Mac `0.4.53` to full feature parity with Windows/Linux and original Discord:
-1. **Watch Videos**: Decode and play MP4/MOV/WebM video attachments, GIFV embeds (Tenor/Giphy/Klipy), video thumbnails, and inline video audio natively on macOS.
-2. **Screen Share (Go Live)**: Full display and window screen sharing with system/app audio capture and hardware-accelerated H.264 encode/decode on macOS.
-3. **Missing Original Discord Features on macOS**: Desktop notifications, menu bar tray icon, global keybinds (Push-to-Talk / Mute / Deafen), Launch at Login / Start Minimized, stable cameras (graduated from Experimental), CompressToFit video transcoding, and Video Quests.
-
-## Environment & Prerequisites
-- **Target OS**: macOS 12.3+ (tested on macOS 26.7.2, Apple Silicon / Universal).
-- **Toolchain Check**: `Cargo.toml` declares `rust-version = "1.98"` while the current environment has `rustc 1.88.0`. Phase 0 will verify whether `rustup update` is needed or if workspace crates build cleanly on the installed toolchain.
-- **Native Frameworks (Zero external C/GStreamer/FFmpeg dependencies)**:
-  - `AVFoundation` + `CoreMedia` + `CoreVideo` (already partially in `crates/voice/Cargo.toml`)
-  - `ScreenCaptureKit` (macOS 12.3+ display/window video + system/per-app audio capture)
-  - `VideoToolbox` (hardware H.264 encode & decode)
-  - `UserNotifications` (native macOS desktop notifications)
-  - `ServiceManagement` / LaunchAgents (Launch at Login)
-  - `CoreGraphics` / `AppKit` (`NSStatusBar`, `CGEventTap` for global keybinds)
+High-impact features that official Discord still lacks (or locks behind Nitro/bots), designed specifically for **RustCord Mac**'s native Rust + Apple Silicon architecture (`egui`, `AVFoundation`, `VideoToolbox`, `ScreenCaptureKit`).
 
 ---
 
-## Phase 1: Native Video Playback on macOS ("See Videos")
-Currently `apps/rustcord/src/video.rs` gates `decode_mp4`, inline video playback, and audio extraction to `#[cfg(any(windows, target_os = "linux"))]`. On macOS, `decode_mp4` returns an error.
+## Feature 1: Anti-Delete & Edit History Vault (Local Message Logger)
 
-### Files to Add / Modify
-- **[MODIFY] `apps/rustcord/Cargo.toml`**
-  - Add `objc2-av-foundation`, `objc2-core-media`, `objc2-core-video` under `[target.'cfg(target_os = "macos")'.dependencies]` (matching the versions already in `crates/voice/Cargo.toml`).
-- **[NEW] `apps/rustcord/src/video_macos.rs`**
-  - Implement `decode_mp4_macos(bytes: &[u8], limits: (usize, usize, usize)) -> Result<Clip, String>` using `AVURLAsset` (backed by a temporary memory-mapped or temp file deleted on drop) + `AVAssetReader` + `AVAssetReaderTrackOutput` (`kCVPixelFormatType_32BGRA`).
-  - Implement frame downscaling to `(max_w, max_h)` and frame-skipping to `max_frames`, matching the Windows/Linux `Collected` pipeline.
-  - Implement streaming inline video player backend (video frames + seeking + `AVAssetReaderTrackOutput` Linear PCM audio track fed into RustCord Mac's existing `rodio` playback pipeline).
-  - Implement single-frame still extraction for video attachment thumbnails.
-- **[MODIFY] `apps/rustcord/src/video.rs`**
-  - Update `#[cfg(any(windows, target_os = "linux"))]` gates to include `target_os = "macos"`.
-  - Dispatch macOS calls to `video_macos`.
-  - Remove the stub `decode_mp4` error on macOS.
+**The Discord Problem:** Official Discord permanently wipes deleted messages and overwrites edits with zero history. Important links, addresses, receipts, or context disappear the second someone hits delete.
+
+**What RustCord Mac Adds:**
+- **Inline Deleted Preservation:** When `MessageDelete` or `MessageDeleteBulk` arrives from the Gateway, RustCord keeps the message in memory (and optional local log) instead of erasing it, rendering it with a subtle red tint, strikethrough option, and a quiet `(deleted · 14:22)` badge — preserving text, embeds, and cached image thumbnails.
+- **Collapsible Edit Diffs:** When `MessageUpdate` changes message content, store the previous revision in `edit_history: Vec<MessageRevision>` and show older versions cleanly above the current text (muted, collapsible) so you can see exactly what changed.
+- **Controls & Privacy:** Toggle globally or per-server/DM in **Settings → RustCord → Message Vault**, with one-click **Purge Vault** and JSON/Markdown export.
+
+**Implementation Touchpoints:**
+- [store.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/store.rs): Add `deleted_at: Option<String>` and `edit_history: Vec<(String, String)>` side-table keyed by `(ChannelId, MessageId)`; intercept `MessageDelete`, `MessageDeleteBulk`, and `MessageUpdate`.
+- [chat.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/chat.rs): Render deleted tint/badge and expandable edit revisions cleanly on the 4px grid.
+- [settings.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/settings.rs): Add **Message Vault** toggle, retention cap, and purge button.
 
 ---
 
-## Phase 2: Screen Sharing (Go Live) & Hardware Video on macOS
-Currently `crates/voice/src/screen.rs` restricts macOS to `SourceId::Camera(_)` only, and `crates/voice` lacks macOS screen capture, macOS system audio capture, and VideoToolbox hardware H.264 encode/decode.
+## Feature 2: Instant Native Voice & Go Live Recorder + 30s Clip Buffer
 
-### Files to Add / Modify
-- **[MODIFY] `crates/voice/Cargo.toml`**
-  - Under `[target.'cfg(target_os = "macos")'.dependencies]`, add `objc2-screen-capture-kit` (or minimal FFI bindings to `ScreenCaptureKit.framework` & `VideoToolbox.framework` while keeping `unsafe_code` isolated or audited per workspace policy).
-- **[NEW] `crates/voice/src/screen/capture_macos.rs`**
-  - Enumerate displays (`SourceId::Display(cg_display_id)`) and shareable windows (`SourceId::Window(cg_window_id)`) via `SCShareableContent`.
-  - Check/request Screen Recording permission (`CGPreflightScreenCaptureAccess` / `CGRequestScreenCaptureAccess`).
-  - Configure `SCStream` with `SCContentFilter` (display or window), target resolution, FPS, cursor visibility, and `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange` (NV12) or `32BGRA`.
-  - Deliver captured video frames into the existing `screen.rs` encode/preview loop.
-- **[NEW] `crates/voice/src/screen/audio_macos.rs`**
-  - Enable `SCStreamConfiguration.capturesAudio = true` and `excludesCurrentProcessAudio = true` (macOS 13+) to capture system or per-application audio at 48 kHz stereo float PCM and feed `audio_send`.
-  - Support dynamic audio toggle and per-app audio selection matching Windows/Linux.
-- **[NEW] `crates/voice/src/video_encode_macos.rs`**
-  - Hardware H.264 encoder via `VideoToolbox` (`VTCompressionSessionCreate`, `kVTProfileLevel_H264_Baseline_AutoLevel` / `Main`, real-time low-latency mode, dynamic bitrate updates, on-demand IDR keyframes for PLI).
-  - Automatic fallback to bundled `openh264` if hardware session creation fails.
-- **[NEW] `crates/voice/src/video_decode_macos.rs`**
-  - Hardware H.264 decoder via `VideoToolbox` (`VTDecompressionSessionCreate`) for watched Go Live streams and remote cameras, with automatic fallback to `openh264`.
-- **[MODIFY] `crates/voice/src/screen.rs` & `crates/voice/src/video_receive.rs`**
-  - Enable `SourceId::Display` and `SourceId::Window` on `target_os = "macos"` in `Worker::start` and `list_sources`.
-  - Wire `video_encode_macos` and `video_decode_macos` into the `hardware` encoder/decoder tier.
-- **[MODIFY] `apps/rustcord/src/ui/` & `apps/rustcord/src/voice_call.rs`**
-  - Enable the Go Live picker modal (Screens / Applications tabs, resolution, FPS, audio toggle) on macOS.
-  - Display a clear permission helper banner if macOS Screen Recording permission has not been granted.
+**The Discord Problem:** Discord has no built-in way to record a voice call or a friend's screen share. Users have to spin up OBS (heavy CPU/RAM) or invite Craig Bot (announces itself in the channel and only works in servers, never DMs).
+
+**What RustCord Mac Adds:**
+- **One-Click Call & Stream Recording:** Record any DM call, voice channel, or watched Go Live stream directly to `~/Movies/RustCord Clips/` as `.m4a` (AAC audio) or `.mp4` (hardware H.264 + AAC) with zero extra CPU load by tapping the already-decoded PCM and VideoToolbox streams.
+- **Retroactive 30-Second Clip Buffer (`Cmd+Shift+S`):** Keeps a rolling low-memory ring buffer of the last 30–60 seconds of voice audio (and optionally active watched stream) so you can hit one shortcut *after* something funny happens and save it instantly.
+- **Optional Per-Speaker Tracks:** Option to write your mic and remote speakers as separate audio tracks for clean editing.
+
+**Implementation Touchpoints:**
+- [voice_call.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/voice_call.rs) & `crates/voice`: Tap mixed/per-SSRC 48kHz PCM frames into a lock-free ring buffer.
+- [video_macos.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/video_macos.rs) & [golive.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/golive.rs): Mux compressed H.264 NALUs + AAC into `.mp4` via `AVAssetWriter` (no re-encoding).
+- [call.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/call.rs): Add quiet Record (`●`) and Save Clip (`30s`) controls to the voice/stream bar with live elapsed timer.
 
 ---
 
-## Phase 3: Missing Original Discord Features on macOS
+## Feature 3: Ghost Mode (Silent Typing + Peek Without Reading)
 
-### 3.1 Desktop Notifications
-- **[MODIFY] `apps/rustcord/src/tray.rs`** (or new `apps/rustcord/src/notifications_macos.rs`)
-  - Implement native macOS notifications via `UNUserNotificationCenter` (fallback to `NSUserNotification` / `osascript` if running unbundled during dev).
-  - Include sender avatar/title/body, DND/streamer-mode suppression, and click-to-focus + jump-to-channel routing.
+**The Discord Problem:** Official Discord broadcasts `"User is typing..."` on the very first keystroke and immediately clears unread/notification states the instant you click into a DM or channel — making it impossible to read quietly or draft a reply without pressure.
 
-### 3.2 Menu Bar Icon (Tray) & Window Close Behavior
-- **[MODIFY] `apps/rustcord/src/tray.rs`**
-  - Add `NSStatusBar::systemStatusBar().statusItemWithLength(...)` with RustCord Mac icon, unread indicator, and menu (Open RustCord Mac, Mute, Deafen, Status selector, Quit).
-  - Support "Minimize to Menu Bar" setting on macOS.
+**What RustCord Mac Adds:**
+- **Silent Typing:** Drops outgoing `POST /channels/{id}/typing` calls completely while keeping normal message sending intact.
+- **Peek Without Reading (Manual Ack):** Suppresses automatic `AckMessage` when opening a channel or DM; shows a subtle floating **"Mark as Read"** pill at the top of the message list so you decide when a conversation is marked read (or auto-acks only when you send a reply).
+- **Quick Toggle:** Single ghost icon in the bottom-left user panel (`apps/rustcord/src/ui/sidebar.rs`) + hotkey (`Cmd+Shift+G`) with clear active indicator.
 
-### 3.3 Global Keybinds (Push-to-Talk, Toggle Mute/Deafen, etc.)
-- **[NEW] `apps/rustcord/src/keybinds_macos.rs`**
-  - Implement background keybind listener using `CGEventTapCreate` / `NSEvent::addGlobalMonitorForEventsMatchingMask` so Push-to-Talk and global Discord shortcuts work while other apps are focused.
-  - Check `AXIsProcessTrusted` / Input Monitoring permission and surface a one-click prompt to System Settings if needed.
-- **[MODIFY] `apps/rustcord/src/ui/settings.rs`**
-  - Enable the Keybinds settings tab and recorder on macOS.
-
-### 3.4 Launch at Login & Start Minimized
-- **[MODIFY] `apps/rustcord/src/autostart.rs`**
-  - Implement macOS `opens_at_login()` and `set(enabled, minimized)` using `~/Library/LaunchAgents/app.rustcord.plist` (or `SMAppService` when bundled as `.app`), passing `--start-minimized` when configured.
-  - Enable `started_minimized()` on macOS.
-- **[MODIFY] `apps/rustcord/src/ui/settings.rs`**
-  - Unhide "Open RustCord Mac at Login" and "Start Minimized" toggles on macOS.
-
-### 3.5 Cameras on macOS (Graduate from Experimental)
-- **[MODIFY] `apps/rustcord/src/ui/settings.rs` & `apps/rustcord/src/ui/chat.rs`**
-  - Enable macOS cameras by default (remove `self.prefs.experiments.macos_cameras` gate).
-  - Connect `camera_macos.rs` to the new `video_encode_macos` VideoToolbox pipeline.
-
-### 3.6 CompressToFit Video Transcoding
-- **[NEW] `apps/rustcord/src/compress/video_macos.rs`**
-  - Implement H.264/AAC MP4 transcoding using `AVAssetReader` + `AVAssetWriter` targeting the exact Discord upload size limit (10 MB / 50 MB / 500 MB).
-- **[MODIFY] `apps/rustcord/src/compress.rs`**
-  - Enable `Kind::Video` on `target_os = "macos"`.
-
-### 3.7 Video Quests
-- **[MODIFY] `apps/rustcord/src/quest_video.rs`**
-  - Enable video quest playback on macOS using the Phase 1 AVFoundation video player.
-
-### 3.8 Electron-Style Inspect Element / DevTools (`Cmd+Option+I`)
-RustCord Mac is native Rust (`egui` + `wry`), not Electron, so we add a lightweight, toggleable native DevTools drawer/window triggered by `Cmd+Option+I` on macOS (`Ctrl+Shift+I` elsewhere):
-- **[NEW] `apps/rustcord/src/devtools.rs`**
-  - **Shortcut**: Intercept `Cmd+Option+I` (`egui::Modifiers::COMMAND | egui::Modifiers::ALT` + `Key::I`) globally in the main app update loop.
-  - **Element Inspector**: Hover/click picker mode that highlights the hovered `egui` widget bounds (like Electron's DevTools overlay) and displays its bounding rect, theme/style colors, font, and underlying Discord object metadata (channel ID, message ID, user ID, guild ID, raw JSON payload).
-  - **Network & Gateway Tab**: Live viewer for Discord REST requests (`crates/discord/src/reqlog.rs`) and Gateway events/opcodes.
-  - **Console / State Tab**: Live `rustcord.log` tail, memory/FPS stats, active Rencord plugins, and quick-copy JSON/IDs.
-  - **WebView DevTools Hook**: When a `wry` WebView (login or embedded view) is open, also expose `webview.open_devtools()` so embedded web content can be inspected with real WebKit Inspector.
-- **[MODIFY] `apps/rustcord/src/app.rs` & `apps/rustcord/src/ui/mod.rs`**
-  - Wire `Cmd+Option+I` shortcut, element-picker highlight overlay, and the docked/floating DevTools panel.
+**Implementation Touchpoints:**
+- [typing_signal.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/typing_signal.rs): Short-circuit typing emission when `ghost_silent_typing` is enabled.
+- [app.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/app.rs) & [backend.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/backend.rs): Gate `Command::Ack` behind `!ghost_no_ack` unless explicitly triggered.
+- [sidebar.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/sidebar.rs) & [chat.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/chat.rs): Ghost status toggle and manual "Mark as Read" bar.
 
 ---
 
-## Phase 4: Remaster — Better Than Every Discord Fork
-Go beyond parity with official Discord, Vesktop, ArmCord, Legcord, and Ripcord by leveraging native Rust + Apple Silicon/macOS frameworks:
+## Feature 4: Hardware VideoToolbox Auto-Compressor (Beat the 10 MB Cap)
 
-### 4.1 Zero-Copy GPU Video & ProMotion 120Hz Pipeline
-- **Direct GPU Texture Path**: Upload `CVPixelBuffer` (`IOSurface`) frames directly to GPU textures where supported, eliminating CPU-side copies during 60 fps Go Live streams and inline 4K video playback.
-- **ProMotion 120Hz & Ultra-Low Idle**: Adaptive frame pacing that hits 120 fps during scrolling/animations while keeping idle RAM ~50 MB and idle CPU <1% (vs 600+ MB on Electron forks).
+**The Discord Problem:** Almost every macOS screen recording or iPhone clip exceeds Discord's 10 MB free upload limit. Official Discord just throws a "Your files are too powerful" Nitro upsell wall, forcing users to open HandBrake or sketchy web compressors.
 
-### 4.2 Native macOS Craft & Apple Silicon Polish
-- **True Frosted-Glass Vibrancy**: Native `NSVisualEffectView` (`HUDWindow` / `Sidebar` material) behind the server/channel rail with integrated macOS traffic-light titlebar.
-- **Native macOS Integrations**: QuickLook (`QLPreviewPanel`) spacebar preview for attachments, native macOS Share Sheet, Continuity Camera (iPhone as webcam via AVFoundation), and native Cmd-key conventions everywhere.
-- **RustCord Mac Branding**: Update `Info.plist`, `.app` bundle name, menu bar title, and window title to **RustCord Mac**.
+**What RustCord Mac Adds:**
+- **Instant Target-Size Hardware Transcode:** When you drag/drop or paste a video > 9.5 MB into the composer, RustCord Mac calculates the exact target bitrate from clip duration (`target_bits = 9.4 MB * 8 / duration_sec`) and uses Apple Silicon's hardware **VideoToolbox (`VTCompressionSession`)** to shrink it under 10 MB in ~1–3 seconds right inside the app.
+- **Smart Image Shrink:** Automatically downscales/re-encodes oversized PNG/HEIC/RAW images to crisp WebP/JPEG under the limit without stripping aspect ratio.
+- **Zero Friction UX:** Shows a compact **"Shrink to 9.5 MB"** button (with auto-compress toggle in Settings) directly on the oversized attachment pill in the composer.
 
-### 4.3 Studio-Grade Voice & 4K60 Screen Share
-- **Per-App Audio Isolation**: ScreenCaptureKit per-application audio filtering with live app-picker UI while streaming, zero virtual audio driver (no BlackHole/Loopback install required).
-- **Hardware-First Pipeline**: VideoToolbox hardware H.264 encode/decode with real-time bitrate adaptation, automatic HDR-to-SDR tone mapping on XDR displays, and built-in RNNoise + AEC3.
-
-### 4.4 Power-User & Modding Supremacy
-- **Live Theme & Rencord Hot-Reload**: Edit Vencord/BetterDiscord themes and inspect live UI tokens directly from the `Cmd+Option+I` DevTools panel with instant reload.
-- **Zero Telemetry & Privacy-First**: No Electron, no Chromium updater, no Discord analytics/science calls, Keychain-backed token storage, and instant cold-start (<350 ms).
+**Implementation Touchpoints:**
+- [compress.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/compress.rs) & `apps/rustcord/src/compress/`: Add macOS `AVAssetExportSession` / `VideoToolbox` target-bitrate hardware encoder path.
+- [compose_tools.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/compose_tools.rs) & [chat.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/chat.rs): Detect > 9.5 MB pending attachments and show inline compress action + progress bar.
 
 ---
 
-## Verification Plan
-1. **Build & Unit Tests**:
-   - `cargo check --workspace`
-   - `cargo test -p voice`
-   - `cargo test -p rustcord`
-2. **Manual Verification on macOS**:
-   - **Videos**: Open a channel with MP4/WebM attachments and Tenor GIFs; verify thumbnails, inline playback, seeking, and audio.
-   - **Screen Share**: Join a voice channel, click Go Live, select a display and a window, toggle audio, verify remote viewers see smooth 60 fps video + hear system audio, and verify watching another user's stream uses VideoToolbox decode.
-   - **Camera**: Toggle camera in a voice call without enabling any experimental flag.
-   - **Notifications & Tray**: Receive a DM while unfocused; verify macOS notification banner + clicking jumps to DM; verify menu bar icon controls.
-   - **Keybinds**: Bind Push-to-Talk and Toggle Mute; test while another app is focused.
-   - **Autostart**: Toggle "Open at Login" in Settings; verify LaunchAgent plist / login item is created and removed cleanly.
-   - **CompressToFit**: Upload a >10 MB video on a non-Nitro account with CompressToFit enabled; verify automatic H.264 compression.
+## Feature 5: Split-View Multi-Chat (2 Channels / DMs Side-by-Side)
+
+**The Discord Problem:** Official Discord only lets you view one channel or DM at a time. Watching a live server chat while replying to a DM means constant tab-switching and losing scroll position.
+
+**What RustCord Mac Adds:**
+- **Native Side-by-Side Split (`Cmd+Click` or Right-Click → Open in Split View):** Pin any second channel or DM into a resizable right-hand chat column inside the same window — complete with its own independent scroll state, message list, and composer.
+- **Fast Keyboard Controls:** `Cmd+\` toggles split view, `Cmd+Shift+\` swaps left/right panes, and dragging the center hairline resizes the split smoothly (just like the upgraded Inspect Element splitter).
+
+**Implementation Touchpoints:**
+- [app.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/app.rs): Add `split_channel: Option<Id>`, `split_width: f32`, and independent draft/scroll state for the secondary pane.
+- [chat.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/chat.rs) & [sidebar.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/sidebar.rs): Refactor chat pane to accept `channel_id: Id` cleanly and render both panes side-by-side when active.
+- [channel_menu.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/channel_menu.rs): Add **"Open in Split View"** context menu item.
+
+---
+
+## Feature 6: Keyword Radar & Local Aliases (Alerts Without `@pings`)
+
+**The Discord Problem:** You only get notified when someone explicitly `@mentions` you. If someone mentions your name, your project, a drop, or a topic in a busy server without pinging you, you completely miss it. And you can't locally rename cluttered server/channel names.
+
+**What RustCord Mac Adds:**
+- **Keyword Radar:** Define custom keywords or regex rules (global or per-server). Whenever a live message matches, RustCord fires a native macOS notification and logs the jump-link in a dedicated **Radar** tab inside the Inbox (`apps/rustcord/src/ui/inbox.rs`).
+- **Local Server / Channel / DM Aliases:** Right-click any server, channel, or DM → **"Local Rename"** to give it a clean personal label (stored locally, never synced to Discord).
+
+**Implementation Touchpoints:**
+- [store.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/store.rs) & [saved.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/saved.rs): Match incoming `MessageCreate` against compiled keyword rules and persist local aliases in config JSON.
+- [inbox.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/inbox.rs): Add **Radar** tab with one-click jump-to-message.
+- [guild_menu.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/guild_menu.rs) & [channel_menu.rs](file:///Users/revanveroka/Downloads/RustCord-0.4.53/apps/rustcord/src/ui/channel_menu.rs): Add **"Local Rename"** action.
+
+---
+
+## Recommended Build Order
+
+| Phase | Feature | Effort | User Value |
+| :--- | :--- | :--- | :--- |
+| **Phase 1** | **Ghost Mode** (Silent Typing + Peek Without Reading) | Low | Instant daily utility, ~100 LOC |
+| **Phase 2** | **Anti-Delete & Edit History Vault** | Medium | #1 most-requested Discord client feature |
+| **Phase 3** | **Hardware VideoToolbox 10 MB Auto-Compressor** | Medium | Kills Nitro upload paywall natively on Apple Silicon |
+| **Phase 4** | **Split-View Multi-Chat** | Medium | True desktop power-user upgrade |
+| **Phase 5** | **Voice & Go Live Recorder + 30s Clip Buffer** | High | Replaces OBS + Craig Bot with zero overhead |
+| **Phase 6** | **Keyword Radar & Local Aliases** | Low–Med | Never miss unpinged mentions |
+
+> **Signing Note:** Keep signing every build with your persistent Apple Development identity (`059FD44C83B178C95D47C7878EFCE30E0F7EDB12`) so macOS Keychain **"Always Allow"** stays permanent across all future feature builds.

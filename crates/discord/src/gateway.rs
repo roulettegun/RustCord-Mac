@@ -74,6 +74,8 @@ pub enum GatewayCommand {
 
 enum SessionEnd {
     Reconnect(String),
+    /// Discord requested an immediate reconnect (op 7): skip backoff sleep.
+    ReconnectNow(String),
     AuthFailed,
     Fatal(String),
     Shutdown,
@@ -316,6 +318,12 @@ where
                 log::info!("gateway disconnected: {reason}");
                 emit(GatewayEvent::Disconnected { reason });
             }
+            SessionEnd::ReconnectNow(reason) => {
+                log::info!("gateway reconnecting immediately: {reason}");
+                emit(GatewayEvent::Disconnected { reason });
+                state.backoff = 1;
+                continue;
+            }
         }
 
         // Back off, keeping whatever the app asks for meanwhile (member list
@@ -411,11 +419,10 @@ const ZLIB_SUFFIX: [u8; 4] = [0, 0, 0xff, 0xff];
 
 /// Inflate one complete zlib-stream message (the context carries over).
 fn inflate(z: &mut flate2::Decompress, input: &[u8]) -> Option<String> {
-    // Room is made a piece at a time: `decompress_vec` zero-fills all the
-    // room it is given, which put READY's whole estimate in RAM (15 MB of
-    // pages touched for 8 MB of text).
-    let piece = (input.len() * 2).clamp(16 << 10, 1 << 20);
-    let mut out: Vec<u8> = Vec::with_capacity(input.len() * 8);
+    // Size initial allocation conservatively so huge READY chunks don't
+    // pre-touch 8x unused RAM pages; grow in bounded steps as needed.
+    let piece = (input.len() * 2).clamp(16 << 10, 512 << 10);
+    let mut out: Vec<u8> = Vec::with_capacity(input.len().saturating_mul(4).clamp(4096, 1 << 20));
     let mut pos = 0;
     loop {
         let len = out.len();
@@ -699,6 +706,51 @@ where
     end
 }
 
+/// Shared gateway WebSocket client: builds the BoringSSL context, WebPKI root
+/// store, and system proxy lookup once per run instead of on every connect,
+/// with TCP_NODELAY and TCP keepalive enabled for instant IDENTIFY/RESUME.
+fn gateway_client() -> Result<wreq::Client, String> {
+    #[cfg(not(test))]
+    {
+        static CLIENT: std::sync::OnceLock<Result<wreq::Client, String>> = std::sync::OnceLock::new();
+        CLIENT
+            .get_or_init(|| {
+                wreq::Client::builder()
+                    .emulation(crate::fingerprint::browser_emulation())
+                    .tcp_nodelay(true)
+                    .tcp_keepalive(Some(Duration::from_secs(30)))
+                    .connect_timeout(Duration::from_secs(10))
+                    .build()
+                    .map_err(|e| format!("couldn't connect: {e}"))
+            })
+            .clone()
+    }
+    #[cfg(test)]
+    {
+        // Local test gateways must never send their fake login to a configured proxy.
+        wreq::Client::builder()
+            .emulation(crate::fingerprint::browser_emulation())
+            .tcp_nodelay(true)
+            .no_proxy()
+            .build()
+            .map_err(|e| format!("couldn't connect: {e}"))
+    }
+}
+
+/// Pre-initialize the gateway TLS client and asynchronously resolve Discord's
+/// gateway DNS record while startup reads the OS credential store.
+pub fn warm_up() {
+    tokio::spawn(async {
+        let _ = tokio::task::spawn_blocking(|| {
+            let _ = gateway_client();
+        })
+        .await;
+    });
+    tokio::spawn(async {
+        let _ = tokio::net::lookup_host("gateway.discord.gg:443").await;
+    });
+}
+
 async fn run_session<F>(
     url: &str,
     st: &mut SessionState,
@@ -712,13 +764,9 @@ where
     // with the same user agent and origin as every REST request, and with
     // the headers in the browser's order, not a bare handshake that no
     // browser makes.
-    let builder = wreq::Client::builder().emulation(crate::fingerprint::browser_emulation());
-    // Local test gateways must never send their fake login to a configured proxy.
-    #[cfg(test)]
-    let builder = builder.no_proxy();
-    let client = match builder.build() {
+    let client = match gateway_client() {
         Ok(c) => c,
-        Err(e) => return SessionEnd::Reconnect(format!("couldn't connect: {e}")),
+        Err(e) => return SessionEnd::Reconnect(e),
     };
     // Big accounts get a READY of tens of MB without compression.
     let mut request = client.websocket(url).max_message_size(256 << 20).max_frame_size(256 << 20);
@@ -885,7 +933,7 @@ where
                             interval = Some(every);
                             next_heartbeat = Instant::now() + Duration::from_millis(jitter(every));
                         }
-                        7 => return SessionEnd::Reconnect("server asked to reconnect".into()),
+                        7 => return SessionEnd::ReconnectNow("server asked to reconnect".into()),
                         9 => {
                             if !p.data.as_bool().unwrap_or(false) {
                                 st.session_id = None;

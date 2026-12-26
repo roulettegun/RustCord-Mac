@@ -1152,7 +1152,7 @@ impl RustCord {
                 // Icons at the size they're drawn (40 px squircles): sharp, like Discord's.
                 let icon_px = super::cdn_size(40.0 * ui.ctx().pixels_per_point());
                 let icon_for = |store: &Store, g: Id| {
-                    store.guilds.get(&g).map(|gs| (gs.guild.icon_url(icon_px), gs.guild.name.clone())).unwrap_or((None, String::new()))
+                    store.guilds.get(&g).map(|gs| (gs.guild.icon_url(icon_px), crate::store::Store::guild_label(&gs.guild))).unwrap_or((None, String::new()))
                 };
                 let in_voice = self.store.guilds_in_voice();
                 let mentions_of = self.store.mentions_by_guild();
@@ -1394,8 +1394,12 @@ impl RustCord {
             self.open_dm_menu(dm, at);
         }
         if let Some(dm) = open_dm {
-            self.select_guild(None);
-            self.select_channel(Some(dm));
+            if ui.input(|i| i.modifiers.command) {
+                self.open_split_channel(dm);
+            } else {
+                self.select_guild(None);
+                self.select_channel(Some(dm));
+            }
         }
         if add_server {
             self.open_add_server();
@@ -1482,7 +1486,7 @@ impl RustCord {
                             .store
                             .guilds
                             .get(g)
-                            .map(|gs| (gs.guild.icon_url(icon_px), gs.guild.name.clone()))
+                            .map(|gs| (gs.guild.icon_url(icon_px), crate::store::Store::guild_label(&gs.guild)))
                             .unwrap_or((None, String::new()));
                         let mentions = self.store.guild_mentions(*g);
                         let r = server_icon(
@@ -1594,7 +1598,7 @@ impl RustCord {
         let ghost = match dragged {
             RailDrag::Server(g) => self.store.guilds.get(&g).map(|gs| {
                 let url = gs.guild.icon_url(super::cdn_size(40.0 * ui.ctx().pixels_per_point()));
-                (url, acronym(&gs.guild.name), None)
+                (url, acronym(&crate::store::Store::guild_label(&gs.guild)), None)
             }),
             RailDrag::Folder(f) => self.store.folders.iter().find(|x| x.id == Some(f)).map(|x| {
                 let color = x.color.map(|c| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)).unwrap_or(t.accent);
@@ -1722,7 +1726,7 @@ impl RustCord {
         let home = self.current_guild.is_none();
         let title = match self.current_guild {
             Some(crate::app::FAVORITES) => crate::i18n::tr("Favourites").to_string(),
-            Some(g) => self.store.guilds.get(&g).map(|g| g.guild.name.clone()).unwrap_or_default(),
+            Some(g) => self.store.guilds.get(&g).map(|g| crate::store::Store::guild_label(&g.guild)).unwrap_or_default(),
             None => String::new(),
         };
         let mut open_switcher = false;
@@ -2658,9 +2662,13 @@ impl RustCord {
         self.channel_drag_ui(ui, gid, &targets, t);
         self.member_drag_ui(ui, gid, &voice_targets, t);
         if let Some(id) = select {
-            // Picking a channel leaves Members / Server Boosts / Server Shop.
-            self.guild_pages.open = None;
-            self.select_channel(Some(id));
+            if ui.input(|i| i.modifiers.command) {
+                self.open_split_channel(id);
+            } else {
+                // Picking a channel leaves Members / Server Boosts / Server Shop.
+                self.guild_pages.open = None;
+                self.select_channel(Some(id));
+            }
         }
         if let Some(id) = hovered_channel {
             self.hover_prefetch(id);
@@ -2946,7 +2954,11 @@ impl RustCord {
             self.toast(crate::i18n::trf("Couldn't send the wave: {error}", &[("error", &e)]), true);
         }
         if let Some(id) = select {
-            self.select_channel(Some(id));
+            if ui.input(|i| i.modifiers.command) {
+                self.open_split_channel(id);
+            } else {
+                self.select_channel(Some(id));
+            }
         }
         if plus {
             self.open_create_dm();
@@ -3103,6 +3115,8 @@ impl RustCord {
             rows.push(row(None, "Remove from Favourites", true, true, DM_FAV_REMOVE));
         }
         rows.push(Row::Sep);
+        rows.push(row(None, "Open in Split View", false, true, 240));
+        rows.push(row(None, "Local Rename", false, true, 241));
         rows.push(row(Some(icon::ID), "Copy Channel ID", false, true, 5));
         let mut pick: Option<u8> = None;
         let mut rects = Vec::new();
@@ -3113,6 +3127,8 @@ impl RustCord {
             self.dm_menu = None;
         }
         match pick {
+            Some(240) => self.open_split_channel(id),
+            Some(241) => self.open_channel_alias_dialog(id),
             Some(0) => self.mark_channel_read(id),
             Some(6) => {
                 if let Some(m) = last_msg {
@@ -3223,11 +3239,12 @@ impl RustCord {
         let status_emoji = self.my_status_emoji().filter(|_| self.conn == ConnState::Online);
         let show_game_toggle = self.rencord.enabled("GameActivityToggle").is_some();
         let mut toggle_game = false;
+        let mut toggle_ghost = false;
         let cy = row.center().y;
         // Discord's geometry: 12 px in from the border on both sides; the
-        // buttons are 32 + 1 + 16, 8, 32 + 1 + 16, 8, 32 wide (and Rencord's
-        // GameActivityToggle adds 32 and 8 more before Settings).
-        let buttons_left = row.right() - 13.0 - if show_game_toggle { 186.0 } else { 146.0 };
+        // buttons are 32 + 1 + 16, 8, 32 + 1 + 16, 8, 32 (Ghost), 8, 32 (Settings)
+        // (and Rencord's GameActivityToggle adds 32 and 8 more).
+        let buttons_left = row.right() - 13.0 - if show_game_toggle { 226.0 } else { 186.0 };
         let area = Rect::from_min_max(pos2(row.left() + 8.0, cy - 23.5), pos2(buttons_left - 8.0, cy + 23.5));
         let resp = ui.interact(area, ui.id().with("panel_account"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         super::a11y(&resp, egui::WidgetType::Button, format_args!("{name}, {sub}"));
@@ -3341,7 +3358,7 @@ impl RustCord {
         }
         if show_game_toggle {
             let game_on = self.discord_setting("show_current_game", true);
-            let gr = Rect::from_min_size(pos2(row.right() - 13.0 - 72.0, cy - 16.0), vec2(32.0, 32.0));
+            let gr = Rect::from_min_size(pos2(row.right() - 13.0 - 112.0, cy - 16.0), vec2(32.0, 32.0));
             let gb = ui.interact(gr, ui.id().with("panel_game_activity"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             ui.painter().rect_filled(gr, 8.0, fill(!game_on, gb.hovered()));
             let gc = if !game_on { MUTED_RED } else { icon_c(gb.hovered()) };
@@ -3352,6 +3369,51 @@ impl RustCord {
             let tip = if game_on { "Sharing your activity (click to stop)" } else { "Not sharing your activity (click to share)" };
             if gb.on_hover_text(tip).clicked() {
                 toggle_game = true;
+            }
+        }
+        // Ghost Mode toggle (Silent Typing + Peek Without Reading)
+        {
+            let gr = Rect::from_min_size(pos2(row.right() - 13.0 - 72.0, cy - 16.0), vec2(32.0, 32.0));
+            let gb = ui.interact(gr, ui.id().with("panel_ghost_mode"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let ghost_on = self.ghost_mode;
+            let bg = if ghost_on {
+                if gb.hovered() {
+                    Color32::from_rgba_unmultiplied(t.accent.r(), t.accent.g(), t.accent.b(), 64)
+                } else {
+                    Color32::from_rgba_unmultiplied(t.accent.r(), t.accent.g(), t.accent.b(), 42)
+                }
+            } else {
+                fill(false, gb.hovered())
+            };
+            ui.painter().rect_filled(gr, 8.0, bg);
+            let gc = if ghost_on { t.accent } else { icon_c(gb.hovered()) };
+            // Crisp vector ghost icon (dome + wavy hem + two eyes)
+            let c = gr.center();
+            let p = ui.painter();
+            let pts = vec![
+                pos2(c.x - 6.5, c.y + 7.0),
+                pos2(c.x - 6.5, c.y - 1.0),
+                pos2(c.x - 5.5, c.y - 4.8),
+                pos2(c.x - 2.8, c.y - 7.0),
+                pos2(c.x + 2.8, c.y - 7.0),
+                pos2(c.x + 5.5, c.y - 4.8),
+                pos2(c.x + 6.5, c.y - 1.0),
+                pos2(c.x + 6.5, c.y + 7.0),
+                pos2(c.x + 3.5, c.y + 4.8),
+                pos2(c.x + 1.5, c.y + 7.0),
+                pos2(c.x - 1.5, c.y + 4.8),
+                pos2(c.x - 3.5, c.y + 7.0),
+            ];
+            p.add(egui::Shape::closed_line(pts, Stroke::new(1.7_f32, gc)));
+            p.circle_filled(pos2(c.x - 2.3, c.y - 1.5), 1.35, gc);
+            p.circle_filled(pos2(c.x + 2.3, c.y - 1.5), 1.35, gc);
+            let tip = if ghost_on {
+                "Ghost Mode ON — Silent typing & peek without reading (Cmd+Shift+G)"
+            } else {
+                "Ghost Mode OFF — Click or press Cmd+Shift+G"
+            };
+            if gb.on_hover_text(tip).clicked() {
+                toggle_ghost = true;
             }
         }
         let g = Rect::from_min_size(pos2(row.right() - 13.0 - 32.0, cy - 16.0), vec2(32.0, 32.0));
@@ -3372,6 +3434,9 @@ impl RustCord {
         if toggle_game {
             let cur = self.discord_setting("show_current_game", true);
             self.set_discord_setting("show_current_game", serde_json::Value::Bool(!cur));
+        }
+        if toggle_ghost {
+            self.toggle_ghost_mode();
         }
         if open_settings {
             self.settings_open = true;

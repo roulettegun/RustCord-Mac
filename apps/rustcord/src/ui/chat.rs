@@ -794,7 +794,7 @@ fn system_text(m: &Message, who: &str) -> Option<String> {
         18 | 46 | FRIEND_REQUEST_ACCEPTED => return None,
         _ => {
             if m.content.is_empty() {
-                crate::i18n::trf("{who} did something RustCord can't display yet.", &[("who", &who)])
+                crate::i18n::trf("{who} did something AirCord can't display yet.", &[("who", &who)])
             } else {
                 return None;
             }
@@ -1936,7 +1936,7 @@ impl RustCord {
         if !channel_kind::is_text(channel.kind) {
             CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary))).show_inside(ui, |ui| {
                 ui.centered_and_justified(|ui| {
-                    let what = if channel_kind::is_voice(channel.kind) { crate::i18n::tr("Voice channels aren't supported in RustCord yet.") } else { crate::i18n::tr("This kind of channel isn't supported in RustCord yet.") };
+                    let what = if channel_kind::is_voice(channel.kind) { crate::i18n::tr("Voice channels aren't supported in AirCord yet.") } else { crate::i18n::tr("This kind of channel isn't supported in AirCord yet.") };
                     ui.label(RichText::new(what).size(16.0).color(t.text_muted));
                 });
             });
@@ -2019,9 +2019,20 @@ impl RustCord {
         }
     }
 
-    /// The thread open beside the open channel, if any.
+    /// The secondary channel/DM pinned in Split-View Multi-Chat, or a thread
+    /// open beside its parent channel.
     pub(crate) fn split_thread(&self) -> Option<Id> {
-        self.thread_panel.filter(|th| self.store.channels.get(th).is_some_and(|c| c.parent_id.is_some() && c.parent_id == self.current_channel))
+        if let Some(ch) = self.split_channel.filter(|ch| {
+            Some(*ch) != self.current_channel && self.store.channels.contains_key(ch)
+        }) {
+            return Some(ch);
+        }
+        self.thread_panel.filter(|th| {
+            self.store
+                .channels
+                .get(th)
+                .is_some_and(|c| c.parent_id.is_some() && c.parent_id == self.current_channel)
+        })
     }
 
     /// The chat of a voice channel beside its call (Discord's chat bubble), or
@@ -2035,6 +2046,8 @@ impl RustCord {
         // (A forum post's panel: just its title, More and Close, as Discord's.)
         let post = thread && self.is_post(ch);
         let mut close = false;
+        let mut swap = false;
+        let is_split = self.split_channel == Some(ch);
         // Discord's chat background: under a colour theme, its gradient.
         if !super::paint_theme_surface(ui.ctx(), ui.painter(), ui.max_rect(), 0.0, super::surface::CHAT, &t) {
             ui.painter().rect_filled(ui.max_rect(), 0.0, t.bg_primary);
@@ -2067,7 +2080,22 @@ impl RustCord {
                             ui.painter().rect_filled(r, 6.0, t.bg_hover);
                         }
                         ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::CLOSE, icon_font(12.0), t.interactive_normal);
-                        close = resp.on_hover_text(crate::i18n::tr(if thread { "Close Thread" } else { "Close Chat" })).clicked();
+                        close = resp.on_hover_text(crate::i18n::tr(if is_split { "Close Split View (Cmd+\\)" } else if thread { "Close Thread" } else { "Close Chat" })).clicked();
+                        if is_split {
+                            let (sr, sresp) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+                            let sresp = sresp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            if sresp.hovered() {
+                                ui.painter().rect_filled(sr, 6.0, t.bg_hover);
+                            }
+                            ui.painter().text(
+                                sr.center(),
+                                Align2::CENTER_CENTER,
+                                "⇄",
+                                FontId::proportional(14.0),
+                                if sresp.hovered() { t.header_primary } else { t.interactive_normal },
+                            );
+                            swap = sresp.on_hover_text("Swap Left & Right Chats (Cmd+Shift+\\)").clicked();
+                        }
                         if thread {
                             self.thread_options(ui, ch);
                         }
@@ -2109,6 +2137,10 @@ impl RustCord {
                 self.apply_action(a);
             }
         });
+        if swap {
+            self.swap_split_channel();
+            return false;
+        }
         close
     }
 
@@ -2984,11 +3016,13 @@ impl RustCord {
         // Messages you missed: the first gets the red NEW line (as does a
         // "Mark Unread" spot), and the blue bar counts them.
         let new_since = self.new_since.filter(|n| n.channel == ch);
-        // Rencord's NoBlockedMessages: messages from people you've blocked
-        // (and, if set, ignored) aren't shown, and don't count as missed.
+        // Rencord's NoBlockedMessages or Settings -> AirCord UX -> Hide blocked & ignored users' messages.
         let hide = self.rencord.enabled("NoBlockedMessages").map(|e| e.settings.bool("alsoHideIgnored"));
         let relationships = &self.store.relationships;
-        let hidden = |m: &Message| hide.is_some_and(|ignored_too| relationships.get(&m.author.id).is_some_and(|r| r.kind == 2 || (ignored_too && r.user_ignored)));
+        let hidden = |m: &Message| {
+            (self.prefs.hide_blocked_messages && matches!(fold_of(m, relationships), Some(Fold::Blocked | Fold::Ignored)))
+                || hide.is_some_and(|ignored_too| relationships.get(&m.author.id).is_some_and(|r| r.kind == 2 || (ignored_too && r.user_ignored)))
+        };
         let first_new = new_since.and_then(|n| cm.list.iter().find(|m| m.id > n.last_read && Some(m.author.id) != me && !hidden(m)).map(|m| m.id));
         let anchor_id = egui::Id::new(("message_anchor", ch.0));
         // A jump (reply, new-messages bar) or putting the chat back where you
@@ -3137,7 +3171,12 @@ impl RustCord {
                     }
                 }
 
-                let marker = self.unread_marker.get(&ch).copied().or(first_new);
+                let marker = self
+                    .unread_marker
+                    .get(&ch)
+                    .copied()
+                    .and_then(|id| cm.list.iter().find(|m| m.id >= id && !hidden(m)).map(|m| m.id))
+                    .or(first_new);
                 // What you're reading stays put when rows above it change
                 // (older pages, images loading): (message, its top) last frame.
                 let anchor: Option<(Id, f32)> = ui.data(|d| d.get_temp(anchor_id));
@@ -3485,6 +3524,7 @@ impl RustCord {
             ui.ctx().request_discard("kept the chat in place");
         }
 
+        let mut showed_new_bar = false;
         if let Some(n) = new_since.filter(|n| n.bar) {
             let count = cm.list.iter().filter(|m| m.id > n.last_read && Some(m.author.id) != me && !hidden(m)).count();
             // More missed than is loaded: "50+ new messages".
@@ -3492,6 +3532,46 @@ impl RustCord {
             let since = first_new.filter(|_| !more).unwrap_or(n.last_read);
             if count > 0 {
                 self.new_messages_bar(ui, list_rect, ch, since.timestamp_ms(), count, more, actions);
+                showed_new_bar = true;
+            }
+        }
+        if self.ghost_mode && !showed_new_bar && (self.store.is_unread(ch) || self.store.mentions(ch) > 0) {
+            let t = &self.theme;
+            let bar = Rect::from_min_max(
+                pos2(list_rect.left() + 12.0, list_rect.top() + 8.0),
+                pos2(list_rect.right() - 12.0, list_rect.top() + 36.0),
+            );
+            let p = ui.painter();
+            p.rect_filled(bar, 6.0, t.bg_floating);
+            p.rect_stroke(bar, 6.0, Stroke::new(1.0_f32, t.accent));
+            p.text(
+                pos2(bar.left() + 12.0, bar.center().y),
+                Align2::LEFT_CENTER,
+                "Ghost Mode · Peeking without marking read",
+                crate::style::medium(12.5),
+                t.text_normal,
+            );
+            let btn = Rect::from_min_max(
+                pos2(bar.right() - 104.0, bar.top() + 3.0),
+                pos2(bar.right() - 6.0, bar.bottom() - 3.0),
+            );
+            let resp = ui.interact(btn, ui.id().with(("ghost_mark_read", ch.0)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let btn_bg = if resp.hovered() {
+                t.accent
+            } else {
+                Color32::from_rgba_unmultiplied(t.accent.r(), t.accent.g(), t.accent.b(), 48)
+            };
+            p.rect_filled(btn, 4.0, btn_bg);
+            p.text(
+                btn.center(),
+                Align2::CENTER_CENTER,
+                "Mark As Read",
+                crate::style::medium(12.0),
+                if resp.hovered() { Color32::WHITE } else { t.header_primary },
+            );
+            if resp.clicked() {
+                actions.push(UiAction::MarkRead(ch));
             }
         }
         // Discord keeps a window of messages loaded and lets go of the newest
@@ -5250,18 +5330,20 @@ impl RustCord {
             super::message_keys::MessageFocus::paint_ring(ui, rect);
         }
 
+        if grouped && (hovered || focused || self.prefs.always_show_timestamps) {
+            let time_color = if hovered || focused { t.text_muted } else { t.text_muted.gamma_multiply(0.75) };
+            ui.painter().text(
+                pos2(rect.left() + 36.0, top + 12.0),
+                Align2::CENTER_CENTER,
+                short_time(&m.timestamp),
+                FontId::proportional(10.5),
+                time_color,
+            );
+        }
+
         if hovered || focused {
             let frame = ui.ctx().cumulative_pass_nr();
             ui.data_mut(|d| d.insert_temp(egui::Id::new("chat_hover_msg"), (m.id, frame)));
-            if grouped {
-                ui.painter().text(
-                    pos2(rect.left() + 36.0, top + 12.0),
-                    Align2::CENTER_CENTER,
-                    short_time(&m.timestamp),
-                    FontId::proportional(10.5),
-                    t.text_muted,
-                );
-            }
             // Painted + interacted by hand: `ui.put` would move the layout
             // cursor back up and make the following messages overlap.
             // (Not while picking messages: it would sit on the circle.)
@@ -5413,7 +5495,14 @@ impl RustCord {
         if let Some(es) = editing.as_mut().filter(|e| e.msg == m.id) {
             let id = egui::Id::new(("edit", m.id.0));
             let has_focus = ui.memory(|mem| mem.has_focus(id));
-            let save = has_focus && self.compose.remove_attachment.is_none() && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter));
+            let save = has_focus && self.compose.remove_attachment.is_none() && ui.input_mut(|i| {
+                if self.prefs.cmd_enter_to_send {
+                    let mod_key = if cfg!(target_os = "macos") { Modifiers::COMMAND } else { Modifiers::CTRL };
+                    !i.modifiers.shift && !i.modifiers.alt && i.consume_key(mod_key, Key::Enter)
+                } else {
+                    !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter)
+                }
+            });
             let mut cancel = self.compose.remove_attachment.is_none() && ui.input(|i| i.key_pressed(Key::Escape));
             Frame::none()
                 .fill(t.input_bg)
@@ -5438,7 +5527,12 @@ impl RustCord {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 ui.label(RichText::new(crate::i18n::tr("escape to")).size(11.5).color(t.text_muted));
                 cancel |= ui.link(RichText::new(crate::i18n::tr("cancel")).size(11.5)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-                ui.label(RichText::new(crate::i18n::tr("• enter to")).size(11.5).color(t.text_muted));
+                let enter_hint = if self.prefs.cmd_enter_to_send {
+                    if cfg!(target_os = "macos") { "• ⌘+enter to" } else { "• ctrl+enter to" }
+                } else {
+                    crate::i18n::tr("• enter to")
+                };
+                ui.label(RichText::new(enter_hint).size(11.5).color(t.text_muted));
                 save_click = ui.link(RichText::new(crate::i18n::tr("save")).size(11.5)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
             });
             if save || save_click {
@@ -6563,8 +6657,17 @@ impl RustCord {
             }
         }
         // Shift + Enter is a new line (egui's `consume_key` ignores an extra
-        // Shift, so it has to be ruled out here).
-        let send = focused && ui.input_mut(|i| !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter));
+        // Shift, so it has to be ruled out here). When `cmd_enter_to_send` is
+        // enabled, only Cmd+Enter (Ctrl+Enter off macOS) sends; plain Enter
+        // passes through to `TextEdit::multiline` to insert a newline.
+        let send = focused && ui.input_mut(|i| {
+            if self.prefs.cmd_enter_to_send {
+                let mod_key = if cfg!(target_os = "macos") { Modifiers::COMMAND } else { Modifiers::CTRL };
+                !i.modifiers.shift && !i.modifiers.alt && i.consume_key(mod_key, Key::Enter)
+            } else {
+                !i.modifiers.shift && i.consume_key(Modifiers::NONE, Key::Enter)
+            }
+        });
         // Appearance → Chat Box → "Show send message button".
         let mut send_clicked = false;
         // (With the right-click menu open, Escape just closes the menu.)
@@ -7302,20 +7405,32 @@ impl RustCord {
         hit.left() - 12.0
     }
 
-    /// Rencord's CharacterCounter: the message's length and Discord's limit,
-    /// ending at `right` on the typing line. Nothing for an empty box.
+    /// Rencord's CharacterCounter or Settings -> AirCord UX -> composer_char_counter:
+    /// the message's length and Discord's limit, ending at `right` on the typing line.
     fn character_counter(&self, ui: &Ui, ch: Id, band: Rect, right: f32) {
         use rencord::plugins::vencord_ui::{fill, Fill, CHARACTER_COUNTER_ID};
-        let Some(plugin) = self.rencord.enabled(CHARACTER_COUNTER_ID) else { return };
+        let plugin = self.rencord.enabled(CHARACTER_COUNTER_ID);
+        if !self.prefs.composer_char_counter && plugin.is_none() {
+            return;
+        }
         let Some(text) = self.drafts.get(&ch).map(|d| d.trim()).filter(|d| !d.is_empty()) else { return };
         let (len, limit) = message_length(text, self.store.me.as_ref().and_then(|u| u.premium_type));
+        let color_effects = self.prefs.composer_char_counter || plugin.is_some_and(|p| p.settings.bool("colorEffects"));
         let t = &self.theme;
-        let color = match fill(len, limit) {
-            _ if !plugin.settings.bool("colorEffects") => t.text_muted,
-            Fill::Low => t.text_muted,
-            Fill::Half => Color32::from_rgb(0xf0, 0xb2, 0x32),
-            Fill::High => Color32::from_rgb(0xf2, 0x7b, 0x32),
-            Fill::Full => t.danger,
+        let ember_warn = Color32::from_rgb(0xF0, 0x4E, 0x23);
+        let color = if !color_effects {
+            t.text_muted
+        } else if len > limit {
+            t.danger
+        } else if len * 5 >= limit * 4 {
+            ember_warn
+        } else {
+            match fill(len, limit) {
+                Fill::Low => t.text_muted,
+                Fill::Half => Color32::from_rgb(0xf0, 0xb2, 0x32),
+                Fill::High => ember_warn,
+                Fill::Full => t.danger,
+            }
         };
         let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::new(("character_counter", ch.0)))).with_clip_rect(band);
         p.text(pos2(right, band.center().y), Align2::RIGHT_CENTER, format!("{len}/{limit}"), crate::style::medium(12.0), color);

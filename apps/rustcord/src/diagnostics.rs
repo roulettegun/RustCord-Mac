@@ -263,6 +263,23 @@ pub fn release_unused_memory() {
     unsafe {
         libc::malloc_trim(0);
     }
+    // On macOS, CoreGraphics/AVFoundation/VideoToolbox/AppKit allocate through
+    // libmalloc zones outside mimalloc; asking the system to relieve pressure
+    // returns freed pages from those zones straight back to macOS.
+    #[cfg(target_os = "macos")]
+    mac_malloc_pressure_relief();
+}
+
+#[cfg(target_os = "macos")]
+fn mac_malloc_pressure_relief() {
+    extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: passing NULL relieves pressure across all registered system malloc zones
+    // with goal=0 (reclaim all unused purgeable/empty pages cleanly).
+    unsafe {
+        let _ = malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
 }
 
 /// How much of RustCord is in RAM right now (its working set), in MB.
@@ -297,6 +314,8 @@ pub fn compact_system_heap() {
     unsafe {
         win_mem::HeapCompact(win_mem::GetProcessHeap(), 0);
     }
+    #[cfg(target_os = "macos")]
+    mac_malloc_pressure_relief();
 }
 
 /// Let Windows take back the RAM pages RustCord isn't using. What is in
@@ -324,6 +343,10 @@ pub fn trim_working_set() {
 pub fn trim_after_graphics_setup() {
     #[cfg(windows)]
     let _ = std::thread::Builder::new().name("rustcord-trim".into()).spawn(trim_working_set);
+    #[cfg(target_os = "macos")]
+    let _ = std::thread::Builder::new().name("rustcord-trim".into()).spawn(|| {
+        release_unused_memory();
+    });
 }
 
 /// Hand RAM back to Windows whenever RustCord sits idle, from a thread of its
@@ -666,7 +689,8 @@ pub mod idle {
                     released_at = 0;
                 }
                 let wait = if FOREGROUND.load(Relaxed) { FOREGROUND_SECS } else { BACKGROUND_SECS };
-                if now < 30 || BUSY.load(Relaxed) || IN_CALL.load(Relaxed) || now < last_input + wait {
+                let min_uptime = if cfg!(target_os = "macos") { 15 } else { 30 };
+                if now < min_uptime || BUSY.load(Relaxed) || IN_CALL.load(Relaxed) || now < last_input + wait {
                     continue;
                 }
                 let size = super::working_set_mb();
@@ -678,6 +702,7 @@ pub mod idle {
                         continue;
                     }
                 }
+                crate::net_images::drop_stale_files();
                 super::release_unused_memory();
                 super::trim_working_set();
                 log::info!("memory: idle {} s with {size} MB in RAM, unused pages handed back to the system", now - last_input);

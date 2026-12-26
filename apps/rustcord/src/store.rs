@@ -1686,17 +1686,28 @@ impl Store {
         self.channels.get(&id).map(|c| self.label(c)).unwrap_or_else(|| "unknown".into())
     }
 
+    /// A server's name as you see it, honouring any local RustCord Mac alias.
+    pub fn guild_label(g: &Guild) -> String {
+        crate::radar::guild_alias(g.id).unwrap_or_else(|| g.name.clone())
+    }
+
     /// (A DM's people by their names as Streamer Mode leaves them, as in
-    /// Discord's channel names.)
+    /// Discord's channel names, honouring any local RustCord Mac alias.)
     pub fn channel_label(c: &Channel) -> String {
+        if let Some(alias) = crate::radar::channel_alias(c.id) {
+            return alias;
+        }
         Self::label_with(c, crate::streamer::name)
     }
 
     /// A channel's name as you see it: [`Self::channel_label`], with your
-    /// friend nicknames in place of the names of the people in a DM or an
+    /// local alias or friend nicknames in place of the names of the people in a DM or an
     /// unnamed group (Discord's channel name: the DM list, the chat header,
     /// "Message @…").
     pub fn label<'a>(&'a self, c: &'a Channel) -> String {
+        if let Some(alias) = crate::radar::channel_alias(c.id) {
+            return alias;
+        }
         Self::label_with(c, |u| self.friend_nickname(u.id).map_or_else(|| crate::streamer::name(u), std::borrow::Cow::Borrowed))
     }
 

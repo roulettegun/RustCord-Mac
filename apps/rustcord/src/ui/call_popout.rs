@@ -161,7 +161,7 @@ impl RustCord {
         let mut keep = false;
         if active {
             let name = self.store.channels.get(&channel).and_then(|c| c.name.as_deref()).unwrap_or_default();
-            let mut builder = egui::ViewportBuilder::default().with_title(format!("{name} - RustCord")).with_decorations(true)
+            let mut builder = egui::ViewportBuilder::default().with_title(format!("{name} - AirCord")).with_decorations(true)
                 .with_min_inner_size([640.0, 360.0]).with_inner_size([960.0, 600.0]);
             if let Some([x, y, w, h]) = window.initial {
                 builder = builder.with_position([x, y]).with_inner_size([w, h]);

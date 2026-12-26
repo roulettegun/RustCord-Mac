@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- RustCord.app's description; package.sh fills in @VERSION@. The identifier
-     matches the folders RustCord keeps its settings and cache in. -->
+<!-- AirCord.app's description; package.sh fills in @VERSION@. The identifier
+     matches the folders AirCord keeps its settings and cache in. -->
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>RustCord Mac</string>
+    <string>AirCord</string>
     <key>CFBundleDisplayName</key>
-    <string>RustCord Mac</string>
+    <string>AirCord</string>
     <key>CFBundleIdentifier</key>
     <string>dev.RustCord.RustCord</string>
     <key>CFBundleExecutable</key>
     <string>rustcord</string>
     <key>CFBundleIconFile</key>
-    <string>RustCord</string>
+    <string>AirCord</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -32,13 +32,13 @@
     <true/>
     <!-- Without it macOS ends the app the moment a call opens the microphone. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>RustCord Mac uses your microphone in voice calls.</string>
+    <string>AirCord uses your microphone in voice calls.</string>
     <key>NSCameraUsageDescription</key>
-    <string>RustCord Mac uses your camera when you turn on video in a call.</string>
+    <string>AirCord uses your camera when you turn on video in a call.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>RustCord Mac captures your screen and system audio when you Go Live.</string>
+    <string>AirCord captures your screen and system audio when you Go Live.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>RustCord Mac captures application audio when you share your screen.</string>
+    <string>AirCord captures application audio when you share your screen.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

@@ -31,7 +31,7 @@ impl RustCord {
             "badge_notice",
             (t.accent, Color32::WHITE),
             Color32::from_white_alpha(30),
-            crate::i18n::tr("Get the RustCord badge: show other RustCord users that you use RustCord, and see theirs."),
+            crate::i18n::tr("Get the AirCord badge: show other AirCord users that you use AirCord, and see theirs."),
             crate::i18n::tr("Turn On"),
         );
         if !answer.action && !answer.dismiss {
@@ -41,7 +41,7 @@ impl RustCord {
         if answer.action {
             self.prefs.share_rustcord = true;
             self.start_registry(true);
-            self.toast_success(crate::i18n::tr("RustCord badge on. Settings → Data & Privacy turns it off."));
+            self.toast_success(crate::i18n::tr("AirCord badge on. Settings → Data & Privacy turns it off."));
         }
         self.save_prefs();
     }

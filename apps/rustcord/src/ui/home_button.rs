@@ -11,11 +11,12 @@ use eframe::egui::{self, Color32, Rect, TextureHandle, TextureOptions, Ui};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// RustCord's logo (assets/rustcord.svg).
-const LOGO: &[u8] = include_bytes!("../../assets/rustcord.svg");
+/// AirCord's logo (assets/aircord-mark.svg).
+const LOGO: &[u8] = include_bytes!("../../assets/aircord-mark.svg");
 
-/// The logo's box on the 40 px tile (Discord's logo is 24 px there too).
-const LOGO_SIZE: f32 = 24.0;
+/// The logo's box on the 40 px tile — sized at 31 px so AirCord's winged
+/// mark fills the Home button boldly with balanced breathing room.
+const LOGO_SIZE: f32 = 31.0;
 
 /// The tiles behind the logo RustCord can use. ([`TILE`] picks one; the
 /// others stay to swap in.)
@@ -89,7 +90,7 @@ fn logo(ctx: &egui::Context, px: u32) -> Option<TextureHandle> {
     let image = egui_extras::image::load_svg_bytes_with_size(LOGO, Some(egui::SizeHint::Size(px, px)))
         .map_err(|e| log::warn!("home logo: {e}"))
         .ok()?;
-    let tex = ctx.load_texture(format!("rustcord-logo-{px}"), image, TextureOptions::LINEAR);
+    let tex = ctx.load_texture(format!("aircord-logo-{px}"), image, TextureOptions::LINEAR);
     textures.insert(px, tex.clone());
     Some(tex)
 }
@@ -143,7 +144,7 @@ mod tests {
     /// never takes it. (Every tile, so any of them can be swapped in.)
     #[test]
     fn the_tile_contrasts_with_the_logo() {
-        let orange = Color32::from_rgb(0xf7, 0x4c, 0x00);
+        let orange = Color32::from_rgb(0xf0, 0x4e, 0x23);
         for tile in [Tile::Inverse, Tile::Night, Tile::Ink] {
             for (base, glass) in [("dark", false), ("ash", false), ("onyx", false), ("light", false), ("dark", true)] {
                 for accent in [Color32::from_rgb(0x58, 0x65, 0xf2), orange, Color32::from_rgb(0xff, 0x8c, 0x1a)] {
@@ -163,13 +164,13 @@ mod tests {
     /// smaller than drawn.
     #[test]
     fn logo_sizes() {
-        assert_eq!(logo_px(1.0, 1.0), 24);
-        assert_eq!(logo_px(1.25, 1.0), 30);
-        assert_eq!(logo_px(1.0, 1.1), 30);
-        assert_eq!(logo_px(1.0, 1.5), 36);
-        assert_eq!(logo_px(2.0, 1.5), 72);
+        assert_eq!(logo_px(1.0, 1.0), 31);
+        assert_eq!(logo_px(1.25, 1.0), 39);
+        assert_eq!(logo_px(1.0, 1.1), 39);
+        assert_eq!(logo_px(1.0, 1.5), 47);
+        assert_eq!(logo_px(2.0, 1.5), 93);
         for s in [1.0, 1.01, 1.2, 1.26, 1.49, 1.5] {
-            assert!(logo_px(1.5, s) as f32 >= 24.0 * 1.5 * s - 0.5, "{s}");
+            assert!(logo_px(1.5, s) as f32 >= LOGO_SIZE * 1.5 * s - 0.5, "{s}");
         }
     }
 
@@ -181,8 +182,8 @@ mod tests {
         let at = |x: usize, y: usize| img.pixels[y * 48 + x];
         assert_eq!(at(0, 0).a(), 0);
         let face = at(24, 12);
-        assert!(face.r() > 230 && face.g() < 100 && face.b() < 30, "{face:?}");
-        let eye = at(18, 28);
+        assert!(face.r() >= 230 && face.g() < 100 && face.b() < 45, "{face:?}");
+        let eye = at(19, 26);
         assert!(eye.r() < 40 && eye.g() < 40 && eye.a() > 250, "{eye:?}");
     }
 }

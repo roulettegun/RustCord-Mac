@@ -46,7 +46,7 @@ pub struct LoginState {
     pub webview_rect: Option<egui::Rect>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SettingsTab {
     Account,
     Profiles,
@@ -72,6 +72,10 @@ pub enum SettingsTab {
     Experimental,
     Plugins,
     Themes,
+    AirCordUx,
+    MessageVault,
+    KeywordRadar,
+    MyToken,
     About,
 }
 
@@ -728,6 +732,8 @@ pub struct RustCord {
     pub update_confirm: bool,
     /// The version "Check for Updates" found that you said no to.
     pub update_declined: Option<String>,
+    /// Version for which the one-time "AirCord {version} is ready" toast was shown.
+    pub update_toast_version: Option<String>,
     /// Windows 11 corner rounding asked for (once the window exists).
     corners_rounded: bool,
     /// The see-through window last asked for (wanted, dark tint, stays
@@ -825,6 +831,18 @@ pub struct RustCord {
     pub server_settings_shown: bool,
     /// Electron-style Inspect Element / DevTools panel (`Cmd+Option+I`).
     pub devtools: crate::devtools::DevTools,
+    /// Ghost Mode: suppresses outgoing typing indicators and automatic read receipts (`Cmd+Shift+G`).
+    pub ghost_mode: bool,
+    /// Persistent local Anti-Delete & Edit History Vault (`message_vault.json`).
+    pub vault: crate::vault::MessageVault,
+    /// Persistent Keyword Radar & Local Server/Channel/DM Aliases (`radar_aliases.json`).
+    pub radar: crate::radar::RadarState,
+    /// Open "Local Rename" dialog for a server, channel, or DM.
+    pub alias_dialog: Option<crate::radar::AliasDialog>,
+    /// Secondary channel/DM pinned in Split-View Multi-Chat (`Cmd+Click` or `Cmd+\`).
+    pub split_channel: Option<Id>,
+    /// Last split channel remembered so `Cmd+\` can toggle it back open.
+    pub last_split_channel: Option<Id>,
 }
 
 /// What `main` starts before the window exists: the saved accounts are read
@@ -908,6 +926,7 @@ impl RustCord {
         let check_frame = cfg!(windows) && prefs.windows_title_bar.is_none() && !gpu.is_empty() && prefs.frame_checked != frame_check_key;
         let frame_check = (check_frame || crate::diagnostics::dev_var_os("RUSTCORD_DEV_FRAME_SHIFT").is_some()).then(crate::window_frame::Check::soon);
 
+        let ghost_mode = prefs.ghost_mode_on_startup;
         let invites = crate::invites::Invites::new(prefs.invite_lookup_failures.clone(), crate::ui::invite_card::wall_ms());
         let mut app = Self {
             ctx: cc.egui_ctx.clone(),
@@ -1193,9 +1212,16 @@ impl RustCord {
             decompress: Default::default(),
             server_settings_shown: false,
             devtools: Default::default(),
+            ghost_mode,
+            vault: crate::vault::MessageVault::load(),
+            radar: crate::radar::RadarState::load(),
+            alias_dialog: None,
+            split_channel: None,
+            last_split_channel: None,
             updater: crate::updater::Updater::start(&cc.egui_ctx),
             update_confirm: false,
             update_declined: None,
+            update_toast_version: None,
             corners_rounded: false,
             backdrop_asked: None,
             see_through: false,
@@ -1296,13 +1322,17 @@ impl RustCord {
     /// keep it: otherwise the next start just asks for a login again (#62).
     fn keep_login(&mut self, id: Id, token: &str) {
         const NOT_KEPT: &str = if cfg!(target_os = "linux") {
-            "RustCord couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
+            "AirCord couldn't save your login, so you'll have to log in again next time. Turn on your desktop's keyring (KDE Wallet or GNOME Keyring) to keep it."
         } else {
-            "RustCord couldn't save your login in the system's credential store, so you'll have to log in again next time."
+            "AirCord couldn't save your login in the system's credential store, so you'll have to log in again next time."
         };
         if !self.accounts.add(id, token) && !self.toasts.contains(NOT_KEPT) {
             self.toast(NOT_KEPT, true);
         }
+    }
+
+    pub(crate) fn active_token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     /// Start a session (replacing any running one). The account shows at
@@ -1981,7 +2011,7 @@ impl RustCord {
         self.account_gone();
         let text = if fresh {
             log::warn!("login: Discord ended a login that started moments ago");
-            crate::i18n::tr("Discord ended this login moments after it started. Repeated logins can get an account flagged, so don't keep retrying. See issue #153 on RustCord's GitHub.").to_string()
+            crate::i18n::tr("Discord ended this login moments after it started. Repeated logins can get an account flagged, so don't keep retrying. See issue #153 on AirCord's GitHub.").to_string()
         } else {
             match name {
                 Some(n) => crate::i18n::trf("Discord ended {name}'s session. Log in again.", &[("name", &n)]),
@@ -2927,6 +2957,32 @@ impl RustCord {
                     self.tts_queue.push_back((channel, msg.id));
                     self.tts_queue.truncate(10);
                 }
+                // Keyword Radar: alert on watched terms even without an @ping.
+                if !ephemeral && !blocked {
+                    let (rgid, rgname, rcname) = self.vault_context(channel);
+                    let me_id = self.store.me_id();
+                    if let Some(hit) = self.radar.check_message(&msg, me_id, rgid, rgname, rcname) {
+                        let focused_here = self.current_channel == Some(channel)
+                            && self.ctx.input(|i| i.focused);
+                        if self.radar.notify_macos && !focused_here {
+                            crate::tray::notify(crate::tray::Notification {
+                                title: format!("Radar \"{}\" · {}", hit.keyword, hit.author_name),
+                                text: hit.content.clone(),
+                                avatar: Some(msg.author.avatar_or_default(128)),
+                                target: Some(crate::tray::NotificationTarget {
+                                    account: me_id,
+                                    guild: rgid,
+                                    channel,
+                                }),
+                            });
+                        } else if !focused_here {
+                            self.toast(
+                                format!("Radar \"{}\" in #{} ({})", hit.keyword, hit.channel_name, hit.author_name),
+                                false,
+                            );
+                        }
+                    }
+                }
                 // The call view's "Show New Message Previews" (live messages only).
                 self.offer_message_preview(&msg);
                 let new_id = msg.id;
@@ -3093,6 +3149,8 @@ impl RustCord {
                 // Discord's copy of it only settles the text.)
                 if !self.unconfirmed.iter().any(|(m, deleted, _)| *m == id && !deleted) {
                     self.rencord.message_update(&old, &mut new);
+                    let (guild_id, guild_name, channel_name) = self.vault_context(channel);
+                    self.vault.record_edit(&old, &new, guild_id, guild_name, channel_name);
                 }
                 if let Some(slot) = self.store.message_mut(channel, id) {
                     *slot = new;
@@ -3128,7 +3186,28 @@ impl RustCord {
         }
     }
 
+    fn vault_context(&self, channel: Id) -> (Option<Id>, String, String) {
+        let ch = self.store.channels.get(&channel);
+        let guild_id = ch.and_then(|c| c.guild_id);
+        let guild_name = guild_id
+            .and_then(|gid| self.store.guilds.get(&gid))
+            .map(|g| g.guild.name.clone())
+            .unwrap_or_else(|| "Direct Messages".to_string());
+        let channel_name = ch
+            .and_then(|c| c.name.clone())
+            .or_else(|| {
+                ch.and_then(|c| c.recipients.first())
+                    .map(|u| u.global_name.clone().unwrap_or_else(|| u.username.clone()))
+            })
+            .unwrap_or_else(|| format!("channel-{}", channel.0));
+        (guild_id, guild_name, channel_name)
+    }
+
     fn delete_message_locally(&mut self, channel: Id, id: Id) {
+        if let Some(snapshot) = self.store.message(channel, id).cloned() {
+            let (guild_id, guild_name, channel_name) = self.vault_context(channel);
+            self.vault.record_delete(&snapshot, guild_id, guild_name, channel_name);
+        }
         let action = match self.store.message_mut(channel, id) {
             Some(msg) => self.rencord.message_delete(msg),
             None => return,
@@ -3682,6 +3761,7 @@ impl RustCord {
                     "settings-overlay" => SettingsTab::GameOverlay,
                     "settings-appearance" => SettingsTab::Appearance,
                     "settings-themes" => SettingsTab::Themes,
+                    "settings-aircord-ux" => SettingsTab::AirCordUx,
                     "settings-plugins" => SettingsTab::Plugins,
                     "settings-process" => SettingsTab::ProcessViewer,
                     "settings-experimental" => SettingsTab::Experimental,
@@ -4312,8 +4392,11 @@ impl RustCord {
 
     /// Mark the open channel read (and tell Discord), like the official client
     /// does while you're looking at it, and a thread open beside it the same
-    /// way. Throttled; skipped after "Mark Unread".
+    /// way. Throttled; skipped after "Mark Unread" or while Ghost Mode is active.
     fn auto_ack(&mut self, ctx: &egui::Context) {
+        if self.ghost_mode {
+            return;
+        }
         // (Not while onboarding hides the chat.)
         if self.screen != Screen::Main || !ctx.input(|i| i.focused) || self.onboarding_covers_chat() {
             return;
@@ -4658,13 +4741,184 @@ impl RustCord {
         self.backend.send(Command::Send(out));
     }
 
+    pub fn open_guild_alias_dialog(&mut self, guild_id: Id) {
+        let original = self
+            .store
+            .guilds
+            .get(&guild_id)
+            .map(|g| g.guild.name.clone())
+            .unwrap_or_else(|| format!("server-{}", guild_id.0));
+        let draft = crate::radar::guild_alias(guild_id).unwrap_or_else(|| original.clone());
+        self.alias_dialog = Some(crate::radar::AliasDialog {
+            is_guild: true,
+            id: guild_id,
+            original,
+            draft,
+        });
+    }
+
+    pub fn open_channel_alias_dialog(&mut self, channel_id: Id) {
+        let original = self
+            .store
+            .channels
+            .get(&channel_id)
+            .and_then(|c| c.name.clone().filter(|s| !s.is_empty()).or_else(|| {
+                let names: Vec<String> = c
+                    .recipients
+                    .iter()
+                    .map(|u| u.global_name.clone().unwrap_or_else(|| u.username.clone()))
+                    .collect();
+                (!names.is_empty()).then(|| names.join(", "))
+            }))
+            .unwrap_or_else(|| format!("channel-{}", channel_id.0));
+        let draft = crate::radar::channel_alias(channel_id).unwrap_or_else(|| original.clone());
+        self.alias_dialog = Some(crate::radar::AliasDialog {
+            is_guild: false,
+            id: channel_id,
+            original,
+            draft,
+        });
+    }
+
+    fn alias_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(mut dlg) = self.alias_dialog.take() else { return };
+        let t = self.theme.clone();
+        let mut keep_open = true;
+        let mut save = false;
+        let mut reset = false;
+        let kind = if dlg.is_guild { "Server" } else { "Channel / DM" };
+
+        egui::Window::new(format!("Local Rename ({kind})"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .fixed_size(egui::vec2(360.0, 140.0))
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(t.bg_floating)
+                    .stroke(egui::Stroke::new(1.0_f32, t.border_subtle))
+                    .rounding(10.0)
+                    .inner_margin(egui::Margin::same(16.0)),
+            )
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(format!("Original: {} (local only — never sent to Discord)", dlg.original))
+                        .size(12.0)
+                        .color(t.text_muted),
+                );
+                ui.add_space(10.0);
+                let resp = ui.add_sized(
+                    egui::vec2(ui.available_width(), 30.0),
+                    egui::TextEdit::singleline(&mut dlg.draft).hint_text("Enter local alias..."),
+                );
+                resp.request_focus();
+                if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    save = true;
+                }
+                if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    keep_open = false;
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() {
+                        save = true;
+                    }
+                    if ui.button("Reset Original").clicked() {
+                        reset = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        keep_open = false;
+                    }
+                });
+            });
+
+        if reset {
+            if dlg.is_guild {
+                self.radar.set_guild_alias(dlg.id, "");
+            } else {
+                self.radar.set_channel_alias(dlg.id, "");
+            }
+            self.toast("Restored original name.", false);
+        } else if save {
+            let trimmed = dlg.draft.trim();
+            if dlg.is_guild {
+                self.radar.set_guild_alias(dlg.id, trimmed);
+            } else {
+                self.radar.set_channel_alias(dlg.id, trimmed);
+            }
+            if trimmed.is_empty() {
+                self.toast("Restored original name.", false);
+            } else {
+                self.toast(format!("Renamed locally to \"{trimmed}\"."), false);
+            }
+        } else if keep_open {
+            self.alias_dialog = Some(dlg);
+        }
+    }
+
+    pub fn toggle_ghost_mode(&mut self) {
+        self.ghost_mode = !self.ghost_mode;
+        if self.ghost_mode {
+            self.typing_signal = Default::default();
+            self.toast("Ghost Mode ON — Silent typing & peek without reading", false);
+        } else {
+            self.toast("Ghost Mode OFF", false);
+        }
+    }
+
+    /// Pin any channel or DM into the right-hand Split-View Multi-Chat pane.
+    pub fn open_split_channel(&mut self, id: Id) {
+        if self.current_channel == Some(id) {
+            self.toast("Already open in main chat — Cmd+Click another channel or DM to split.", false);
+            return;
+        }
+        self.search = None;
+        self.split_channel = Some(id);
+        self.last_split_channel = Some(id);
+        self.ensure_loaded(id);
+        self.ask_loaded_scans(id);
+    }
+
+    /// Toggle Split-View Multi-Chat (`Cmd+\`).
+    pub fn toggle_split_channel(&mut self) {
+        if self.split_channel.is_some() {
+            self.split_channel = None;
+        } else if let Some(prev) = self.last_split_channel {
+            if self.current_channel != Some(prev) && self.store.channels.contains_key(&prev) {
+                self.open_split_channel(prev);
+            }
+        }
+    }
+
+    /// Swap primary and Split-View chats (`Cmd+Shift+\`).
+    pub fn swap_split_channel(&mut self) {
+        let (Some(left), Some(right)) = (self.current_channel, self.split_channel) else {
+            return;
+        };
+        let right_guild = self.store.channels.get(&right).and_then(|c| c.guild_id);
+        self.friends_open = false;
+        self.guild_pages.open = None;
+        self.current_guild = right_guild;
+        self.current_channel = Some(right);
+        self.split_channel = Some(left);
+        self.last_split_channel = Some(left);
+        self.ensure_loaded(right);
+        self.ensure_loaded(left);
+    }
+
     pub fn maybe_send_typing(&mut self, channel: Id) {
+        if self.ghost_mode {
+            return;
+        }
         self.typing_signal.typed(channel, Instant::now());
     }
 
     /// Say you're typing once the signal is due (see `typing_signal`), and
     /// draw a frame then.
     fn typing_tick(&mut self, ctx: &egui::Context) {
+        if self.ghost_mode {
+            return;
+        }
         let now = Instant::now();
         if let Some(channel) = self.typing_signal.due(now) {
             if self.rencord.typing(channel) {
@@ -5036,6 +5290,8 @@ impl RustCord {
         }
         if let Some(c) = self.rgb_accent() {
             self.theme.accent = c;
+        } else if self.prefs.ember_accent {
+            self.theme.accent = egui::Color32::from_rgb(0xF0, 0x4E, 0x23);
         }
         self.theme.apply(&self.ctx);
         // The font it names, if any (#45).
@@ -6204,6 +6460,18 @@ impl eframe::App for RustCord {
         self.close_to_tray(ctx);
         self.handle_shortcuts(ctx);
         self.pump_events();
+        if let Some(version) = self.updater.as_ref().and_then(|u| match u.status() {
+            crate::updater::Status::Ready(v) => Some(v),
+            _ => None,
+        }) {
+            if self.update_toast_version.as_deref() != Some(version.as_str()) {
+                self.update_toast_version = Some(version.clone());
+                self.toast_success(crate::i18n::trf(
+                    "AirCord {version} is ready — click Update Ready in the title bar to restart.",
+                    &[("version", &version)],
+                ));
+            }
+        }
         self.translator.poll();
         self.invites_tick(ctx);
         if let (Some(action), Some(ch)) = (DEV_ACTION.lock().ok().and_then(|mut a| a.take()), self.current_channel) {
@@ -6261,11 +6529,32 @@ impl eframe::App for RustCord {
         if !hidden {
             self.title_bar(ctx);
         }
+        let (ghost_toggle, split_toggle, split_swap, save_clip) = ctx.input(|i| {
+            let cmd = if cfg!(target_os = "macos") { i.modifiers.command } else { i.modifiers.ctrl };
+            let ghost = cmd && i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::G);
+            let toggle = cmd && !i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::Backslash);
+            let swap = cmd && i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::Backslash);
+            let clip = cmd && i.modifiers.shift && !i.modifiers.alt && i.key_pressed(egui::Key::S);
+            (ghost, toggle, swap, clip)
+        });
+        if ghost_toggle {
+            self.toggle_ghost_mode();
+        }
+        if split_toggle {
+            self.toggle_split_channel();
+        }
+        if split_swap {
+            self.swap_split_channel();
+        }
+        if save_clip && self.voice.is_some() {
+            self.save_voice_clip();
+        }
         crate::devtools::show_dock(self, ctx, frame, hidden);
         match self.screen {
             Screen::Login => self.login_ui(ctx),
             Screen::Main => self.main_ui(ctx, hidden),
         }
+        self.alias_dialog_ui(ctx);
         crate::devtools::show_overlay(self, ctx);
         self.check_window_frame(ctx);
         self.typing_tick(ctx);

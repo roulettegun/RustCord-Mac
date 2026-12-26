@@ -1,4 +1,4 @@
-//! "Leaving RustCord": before a link to a site that isn't Discord's opens in
+//! "Leaving AirCord": before a link to a site that isn't Discord's opens in
 //! the browser, a dialog shows where it really goes (a link's text can say
 //! anything), as Discord's own "Leaving Discord" does. Sites you trust skip
 //! it from then on. A Discord link to a place RustCord can show (a server,
@@ -175,23 +175,20 @@ impl RustCord {
         true
     }
 
-    /// May `url` open without asking? Discord's sites and trusted ones may,
-    /// and so may RustCord's own pages (its About and update buttons), as
+    /// May `url` open without asking? Discord's sites, trusted ones, or any
+    /// external HTTP(S) link when `skip_external_link_warning` is enabled may,
+    /// and so may AirCord's own pages (its About and update buttons), as
     /// Discord's own links do, and the login screen's WebView2 download.
-    /// Those match exactly: anything else on GitHub still asks.
     pub fn link_trusted(&self, url: &str) -> bool {
-        use crate::updater::{LATEST_PAGE, RELEASES_PAGE, REPO_PAGE};
-        if [REPO_PAGE, RELEASES_PAGE, LATEST_PAGE, crate::login_view::RUNTIME_DOWNLOAD].contains(&url) || crate::updater::is_release_page(url) {
-            return true;
-        }
-        let Some(h) = host(url) else { return false };
-        if self.rencord.enabled("AlwaysTrust").is_some() {
-            return true;
-        }
-        DISCORD_HOSTS.iter().any(|d| under(&h, d)) || self.prefs.trusted_domains.iter().any(|d| under(&h, d))
+        is_link_trusted(
+            url,
+            self.prefs.skip_external_link_warning,
+            self.rencord.enabled("AlwaysTrust").is_some(),
+            &self.prefs.trusted_domains,
+        )
     }
 
-    /// A link that would leave RustCord: hold it and ask first.
+    /// A link that would leave AirCord: hold it and ask first.
     pub fn ask_before_leaving(&mut self, url: String) {
         let host = host(&url).unwrap_or_default();
         self.leaving = Some(Leaving { url, host, trust: false });
@@ -202,7 +199,7 @@ impl RustCord {
         let t = self.theme.clone();
         // Discord's confirm dialog, above any other (links open from profiles
         // and other dialogs too).
-        let alert = Alert::new("leaving", crate::i18n::tr("Leaving RustCord"), Button::primary("Visit Site")).subtitle(crate::i18n::tr("This link is taking you to the following website")).cancel("Go Back").order(Order::Tooltip);
+        let alert = Alert::new("leaving", crate::i18n::tr("Leaving AirCord"), Button::primary("Visit Site")).subtitle(crate::i18n::tr("This link is taking you to the following website")).cancel("Go Back").order(Order::Tooltip);
         let answer = alert.show(ctx, &t, |ui| {
             egui::Frame::none().fill(Color32::from_black_alpha(46)).rounding(6.0).inner_margin(10.0).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -279,4 +276,46 @@ mod tests {
         assert_eq!(in_app("https://discord.gg.evil.example/abc"), None);
         assert_eq!(in_app("ftp://discord.gg/abc"), None);
     }
+
+    #[test]
+    fn skip_external_link_warning_and_aircord_repo_trust() {
+        let trusted: Vec<String> = vec!["rust-lang.org".into()];
+        // AirCord's roulettegun/AirCord repo, releases, latest, and tag pages are always trusted.
+        assert!(is_link_trusted("https://github.com/roulettegun/AirCord", false, false, &[]));
+        assert!(is_link_trusted("https://github.com/roulettegun/AirCord/releases", false, false, &[]));
+        assert!(is_link_trusted("https://github.com/roulettegun/AirCord/releases/latest", false, false, &[]));
+        assert!(is_link_trusted("https://github.com/roulettegun/AirCord/releases/tag/v0.5.0", false, false, &[]));
+        // Unrelated GitHub repos and unknown external links ask when skip_warning is false.
+        assert!(!is_link_trusted("https://github.com/other/repo", false, false, &trusted));
+        assert!(!is_link_trusted("https://example.com/page", false, false, &trusted));
+        // Explicitly trusted domains work.
+        assert!(is_link_trusted("https://doc.rust-lang.org/std", false, false, &trusted));
+
+        // When skip_external_link_warning is true, external HTTP(S) links are trusted.
+        assert!(is_link_trusted("https://example.com/page", true, false, &[]));
+        assert!(is_link_trusted("http://example.org/foo", true, false, &[]));
+        // Non-HTTP(S) schemes and malformed URLs are still rejected.
+        assert!(!is_link_trusted("file:///etc/passwd", true, false, &[]));
+        assert!(!is_link_trusted("javascript:alert(1)", true, false, &[]));
+        assert!(!is_link_trusted("not a url", true, false, &[]));
+    }
+}
+
+pub(crate) fn is_link_trusted(url: &str, skip_warning: bool, always_trust: bool, trusted_domains: &[String]) -> bool {
+    use crate::updater::{LATEST_PAGE, RELEASES_PAGE, REPO_PAGE};
+    if [REPO_PAGE, RELEASES_PAGE, LATEST_PAGE, crate::login_view::RUNTIME_DOWNLOAD].contains(&url) || crate::updater::is_release_page(url) {
+        return true;
+    }
+    if skip_warning {
+        if let Ok(u) = url::Url::parse(url) {
+            if matches!(u.scheme(), "http" | "https") && u.host_str().is_some() {
+                return true;
+            }
+        }
+    }
+    let Some(h) = host(url) else { return false };
+    if always_trust {
+        return true;
+    }
+    DISCORD_HOSTS.iter().any(|d| under(&h, d)) || trusted_domains.iter().any(|d| under(&h, d))
 }

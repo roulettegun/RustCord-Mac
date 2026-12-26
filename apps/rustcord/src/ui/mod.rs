@@ -1,5 +1,6 @@
 //! egui rendering. Each submodule adds `impl RustCord` blocks.
 
+mod aircord_ux;
 mod badge_notice;
 mod call;
 pub(crate) mod call_popout;
@@ -170,7 +171,7 @@ impl RustCord {
     pub fn title_bar(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
         let location: Option<(Option<String>, String)> = match self.screen {
-            Screen::Login => Some((None, "RustCord".into())),
+            Screen::Login => Some((None, "AirCord".into())),
             Screen::Main if self.discover.is_some() => Some((Some("discover:".into()), crate::i18n::tr("Discover").into())),
             Screen::Main => match self.current_guild {
                 Some(crate::app::FAVORITES) => Some((Some(format!("glyph:{}", icon::STAR)), crate::i18n::tr("Favourites").into())),
@@ -265,7 +266,7 @@ impl RustCord {
                     // on its release page.
                     let out = self.updater.as_ref().filter(|u| !u.installs()).and_then(|u| if let crate::updater::Status::Available(v) = u.status() { Some(v) } else { None });
                     let tip = match &out {
-                        Some(version) => crate::i18n::trf("RustCord {version} is out", &[("version", version)]),
+                        Some(version) => crate::i18n::trf("AirCord {version} is out", &[("version", version)]),
                         None => crate::i18n::tr(if ready { updates::READY } else { updates::DOWNLOADING }).to_string(),
                     };
                     let clicked = ready && b.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
@@ -277,6 +278,22 @@ impl RustCord {
                 }
                 if update {
                     self.install_update(ctx);
+                }
+                if main && self.prefs.zen_mode {
+                    let pill_label = crate::i18n::tr("Focus Mode · ⌘⇧F");
+                    let galley = ui.painter().layout_no_wrap(pill_label.into(), crate::style::medium(11.5), t.header_primary);
+                    let pw = galley.size().x + 18.0;
+                    let r = Rect::from_center_size(pos2(x - pw / 2.0 - 4.0, bar.center().y), vec2(pw, 20.0));
+                    x -= pw + 10.0;
+                    let b = ui.interact(r, egui::Id::new("title_focus_pill"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                    let fill = if b.hovered() { t.accent } else { t.accent.gamma_multiply(0.22) };
+                    let fg = if b.hovered() { Color32::WHITE } else { t.header_primary };
+                    ui.painter().rect(r, 10.0, fill, Stroke::new(1.0_f32, t.accent));
+                    ui.painter().galley(r.center() - galley.size() / 2.0, galley, fg);
+                    if b.on_hover_text(crate::i18n::tr("Exit Focus / Zen Mode (⌘⇧F)")).clicked() {
+                        self.prefs.zen_mode = false;
+                        self.save_prefs();
+                    }
                 }
                 // Back / forward, far left (on macOS after the traffic lights,
                 // which full screen hides).
@@ -398,72 +415,75 @@ impl RustCord {
 
     fn main_panels(&mut self, ctx: &egui::Context) {
         let t = self.theme.clone();
+        let zen = self.prefs.zen_mode;
         let start = std::time::Instant::now();
         let fill = |c: Color32| t.page(c);
         // The Horizontal UI theme: the server list runs along the top, over
         // the channel list and the chat.
         let horizontal = ui_theme::current().horizontal();
-        let rail_frame = Frame::none().fill(fill(t.bg_tertiary));
-        let guild_bar = |ui: &mut Ui| {
-            paint_theme_surface(ctx, ui.painter(), ui.max_rect(), 0.0, surface::FRAME, &t);
-            self.guild_bar(ui)
-        };
-        if horizontal {
-            TopBottomPanel::top("guild_row").exact_height(GUILD_BAR).show_separator_line(false).frame(rail_frame).show(ctx, guild_bar);
-        } else {
-            SidePanel::left("guild_bar")
-                .exact_width(GUILD_BAR)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(rail_frame)
-                .show(ctx, guild_bar);
-        }
-        self.perf.add("servers", start);
-        // BetterFolders: the servers of the folders that are open, in a column
-        // of their own between the server list and the channel list. It is
-        // extra width, not part of the saved sidebar width, so turning the
-        // plugin on and off leaves the channel list where it was.
-        let bf = self.rencord.enabled(rencord::plugins::better_folders::ID).map(|e| {
-            (
-                rencord::plugins::better_folders::shows_column(&e.settings),
-                rencord::plugins::better_folders::animates(&e.settings),
-            )
-        });
-        if let Some((column, anim)) = bf {
-            if column && !horizontal {
-                let open = self.store.folders.iter().any(|f| {
-                    f.id.is_some_and(|id| self.expanded_folders.contains(&id))
-                        && f.guild_ids.iter().any(|g| self.store.guilds.contains_key(g))
-                });
-                let target = if open { GUILD_BAR } else { 0.0 };
-                // The slide costs egui a second pass per frame while it runs:
-                // the chat re-wraps at each width, and `ui::chat` asks for a
-                // discard to stay pinned to the bottom (see `chat height
-                // changed` in chat.rs). Debug builds print that as a red
-                // "request_discard has been called N frames in a row" — it is
-                // that diagnostic, not a fault. `sidebarAnim` turns the slide
-                // off for anyone who wants a quiet console.
-                let width = if anim {
-                    ctx.animate_value_with_time(egui::Id::new("better_folders_width"), target, 0.16)
-                } else {
-                    target
-                };
-                if width >= 1.0 {
-                    let start = std::time::Instant::now();
-                    SidePanel::left("better_folders")
-                        .exact_width(width)
-                        .resizable(false)
-                        .show_separator_line(false)
-                        .frame(Frame::none().fill(fill(t.bg_tertiary)))
-                        .show(ctx, |ui| {
-                            let full = ui.max_rect();
-                            paint_theme_surface(ctx, ui.painter(), full, 0.0, surface::FRAME, &t);
-                            let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(full).layout(*ui.layout()));
-                            inner.set_clip_rect(full.intersect(ui.clip_rect()));
-                            self.folder_bar(&mut inner);
-                            ui.advance_cursor_after_rect(full);
-                        });
-                    self.perf.add("folders", start);
+        if !zen {
+            let rail_frame = Frame::none().fill(fill(t.bg_tertiary));
+            let guild_bar = |ui: &mut Ui| {
+                paint_theme_surface(ctx, ui.painter(), ui.max_rect(), 0.0, surface::FRAME, &t);
+                self.guild_bar(ui)
+            };
+            if horizontal {
+                TopBottomPanel::top("guild_row").exact_height(GUILD_BAR).show_separator_line(false).frame(rail_frame).show(ctx, guild_bar);
+            } else {
+                SidePanel::left("guild_bar")
+                    .exact_width(GUILD_BAR)
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .frame(rail_frame)
+                    .show(ctx, guild_bar);
+            }
+            self.perf.add("servers", start);
+            // BetterFolders: the servers of the folders that are open, in a column
+            // of their own between the server list and the channel list. It is
+            // extra width, not part of the saved sidebar width, so turning the
+            // plugin on and off leaves the channel list where it was.
+            let bf = self.rencord.enabled(rencord::plugins::better_folders::ID).map(|e| {
+                (
+                    rencord::plugins::better_folders::shows_column(&e.settings),
+                    rencord::plugins::better_folders::animates(&e.settings),
+                )
+            });
+            if let Some((column, anim)) = bf {
+                if column && !horizontal {
+                    let open = self.store.folders.iter().any(|f| {
+                        f.id.is_some_and(|id| self.expanded_folders.contains(&id))
+                            && f.guild_ids.iter().any(|g| self.store.guilds.contains_key(g))
+                    });
+                    let target = if open { GUILD_BAR } else { 0.0 };
+                    // The slide costs egui a second pass per frame while it runs:
+                    // the chat re-wraps at each width, and `ui::chat` asks for a
+                    // discard to stay pinned to the bottom (see `chat height
+                    // changed` in chat.rs). Debug builds print that as a red
+                    // "request_discard has been called N frames in a row" — it is
+                    // that diagnostic, not a fault. `sidebarAnim` turns the slide
+                    // off for anyone who wants a quiet console.
+                    let width = if anim {
+                        ctx.animate_value_with_time(egui::Id::new("better_folders_width"), target, 0.16)
+                    } else {
+                        target
+                    };
+                    if width >= 1.0 {
+                        let start = std::time::Instant::now();
+                        SidePanel::left("better_folders")
+                            .exact_width(width)
+                            .resizable(false)
+                            .show_separator_line(false)
+                            .frame(Frame::none().fill(fill(t.bg_tertiary)))
+                            .show(ctx, |ui| {
+                                let full = ui.max_rect();
+                                paint_theme_surface(ctx, ui.painter(), full, 0.0, surface::FRAME, &t);
+                                let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(full).layout(*ui.layout()));
+                                inner.set_clip_rect(full.intersect(ui.clip_rect()));
+                                self.folder_bar(&mut inner);
+                                ui.advance_cursor_after_rect(full);
+                            });
+                        self.perf.add("folders", start);
+                    }
                 }
             }
         }
@@ -506,7 +526,7 @@ impl RustCord {
         let application = self.application_guild();
         let onboarding = self.onboarding_shown();
         let full_page = application.is_some() || onboarding.is_some();
-        let sidebar_rect = if full_page {
+        let sidebar_rect = if zen || full_page {
             let left = ctx.available_rect();
             Rect::from_min_size(left.min, vec2(0.0, left.height()))
         } else {
@@ -585,12 +605,17 @@ impl RustCord {
                     let r = ui.max_rect();
                     ui.painter().vline(r.left() + 0.5, r.y_range(), Stroke::new(1.0_f32, t.border_subtle));
                     if self.voice_chat_panel(ui, th) {
-                        self.thread_panel = None;
+                        if self.split_channel == Some(th) {
+                            self.split_channel = None;
+                        } else {
+                            self.thread_panel = None;
+                        }
                     }
                 });
             split_edge = Some(panel.response.rect);
         }
         self.perf.add("right panel", start);
+        let zen_content_rect = ctx.available_rect();
         let start = std::time::Instant::now();
         CentralPanel::default()
             .frame(Frame::none().fill(fill(t.bg_primary)))
@@ -621,13 +646,20 @@ impl RustCord {
 
         // The refreshed layout's content panel: hairline border with a rounded
         // top-left corner around the channel list + chat.
-        let content = Rect::from_min_max(sidebar_rect.min, ctx.screen_rect().max + vec2(2.0, 2.0));
+        let content = if zen {
+            zen_content_rect
+        } else {
+            Rect::from_min_max(sidebar_rect.min, ctx.screen_rect().max + vec2(2.0, 2.0))
+        };
         // (Stopping above the floating user panel: this layer can end up over that
         // card, and its left edge then ran down between your avatar and your name.)
-        let above_panel = if onboarding.is_some() { ctx.screen_rect() } else { ctx.screen_rect().with_max_y(ctx.screen_rect().bottom() - 8.0 - self.user_panel_height()) };
+        let above_panel = if zen || onboarding.is_some() { ctx.screen_rect() } else { ctx.screen_rect().with_max_y(ctx.screen_rect().bottom() - 8.0 - self.user_panel_height()) };
         let frame = ctx.layer_painter(egui::LayerId::new(Order::Middle, egui::Id::new("content_frame"))).with_clip_rect(above_panel);
         let border = Stroke::new(1.0_f32, t.border_subtle);
-        if notice {
+        if zen {
+            let top = content.top() + 0.5;
+            frame.line_segment([pos2(content.left(), top), pos2(content.right(), top)], border);
+        } else if notice {
             // Under a notice (Discord): square corners, and the line under the
             // notice runs along the channel list only.
             let (l, top) = (content.left() + 0.5, content.top() + 0.5);
@@ -646,7 +678,7 @@ impl RustCord {
 
         // (Over an application's page: as wide as over the channel list.)
         let panel_right = if application.is_some() { sidebar_rect.right() + saved } else { sidebar_rect.right() };
-        if onboarding.is_none() {
+        if !zen && onboarding.is_none() {
             self.floating_user_panel(ctx, panel_right);
         }
     }
@@ -747,7 +779,7 @@ impl RustCord {
     /// thread has the window's right side.
     pub(crate) fn chat_side_panel(&mut self, ui: &mut Ui) {
         let t = self.theme.clone();
-        if self.search.is_some() || self.compose.new_thread.as_ref().is_some_and(|d| Some(d.channel) == self.current_channel) || self.split_thread().is_some() {
+        if self.prefs.zen_mode || self.search.is_some() || self.compose.new_thread.as_ref().is_some_and(|d| Some(d.channel) == self.current_channel) || self.split_thread().is_some() {
             return;
         }
         let in_guild_text = self.current_guild.is_some()
@@ -3104,15 +3136,35 @@ pub fn switch_mark(ui: &Ui, c: egui::Pos2, on: bool, color: Color32) {
     }
 }
 
-/// A message's time as its header shows it, in RustCord's language: the time
+/// Settings → AirCord UX → Show seconds in message timestamps.
+pub static SHOW_SECONDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A message's time as its header shows it, in AirCord's language: the time
 /// today, "Yesterday at 5:51 PM", else the date and time (Discord web's).
 pub fn format_timestamp(ts: &str) -> std::rc::Rc<str> {
+    if SHOW_SECONDS.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(ts) {
+            let today = chrono::Local::now().date_naive();
+            let fmt = if dt.with_timezone(&chrono::Local).date_naive() == today {
+                Format::TimeSeconds
+            } else {
+                Format::DateTimeSeconds
+            };
+            return crate::dates::cached(dt.timestamp(), Shown::Format(fmt));
+        }
+        return "".into();
+    }
     crate::dates::cached_iso(ts, Shown::Relative(Relative::Message))
 }
 
-/// Just the time of a message: "5:51 PM".
+/// Just the time of a message: "5:51 PM" (or "5:51:23 PM" when `SHOW_SECONDS` is on).
 pub fn short_time(ts: &str) -> std::rc::Rc<str> {
-    crate::dates::cached_iso(ts, Shown::Format(Format::Time))
+    let fmt = if SHOW_SECONDS.load(std::sync::atomic::Ordering::Relaxed) {
+        Format::TimeSeconds
+    } else {
+        Format::Time
+    };
+    crate::dates::cached_iso(ts, Shown::Format(fmt))
 }
 
 /// Discord `<t:unix:style>` timestamps, as Discord web writes each style.
@@ -3638,5 +3690,46 @@ mod group_dm_icon_tests {
         assert_eq!(super::group_dm_icon(&ctx, &group, 64), "bytes://group-dm-3.png", "an empty hash is no picture");
         group.icon = Some("abc".into());
         assert_eq!(super::group_dm_icon(&ctx, &group, 64), format!("https://cdn.discordapp.com/channel-icons/{}/abc.png?size=64", 3u64 << 22));
+    }
+}
+
+#[cfg(test)]
+mod show_seconds_tests {
+    use std::sync::atomic::Ordering;
+
+    struct ResetSeconds(bool);
+    impl Drop for ResetSeconds {
+        fn drop(&mut self) {
+            super::SHOW_SECONDS.store(self.0, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn show_seconds_toggles_short_time_and_format_timestamp() {
+        let prev = super::SHOW_SECONDS.load(Ordering::Relaxed);
+        let _guard = ResetSeconds(prev);
+
+        // An older fixed RFC3339 timestamp and a timestamp from today.
+        let old_ts = "2024-05-01T14:05:09Z";
+        let today_ts = chrono::Local::now().to_rfc3339();
+
+        super::SHOW_SECONDS.store(false, Ordering::Relaxed);
+        let short_no_sec = super::short_time(old_ts);
+        let full_old_no_sec = super::format_timestamp(old_ts);
+        let full_today_no_sec = super::format_timestamp(&today_ts);
+
+        super::SHOW_SECONDS.store(true, Ordering::Relaxed);
+        let short_with_sec = super::short_time(old_ts);
+        let full_old_with_sec = super::format_timestamp(old_ts);
+        let full_today_with_sec = super::format_timestamp(&today_ts);
+
+        // With SHOW_SECONDS on, short_time includes ":09" (seconds) while off omits it.
+        assert!(short_with_sec.contains(":09"), "expected seconds in short_time: {short_with_sec}");
+        assert!(!short_no_sec.contains(":09"), "did not expect seconds in short_time: {short_no_sec}");
+        assert!(full_old_with_sec.contains(":09"), "expected seconds in format_timestamp (old): {full_old_with_sec}");
+        assert_ne!(full_old_with_sec.as_ref(), full_old_no_sec.as_ref());
+        // Today's timestamp with SHOW_SECONDS uses TimeSeconds (two colons for HH:MM:SS).
+        assert!(full_today_with_sec.matches(':').count() >= 2, "expected HH:MM:SS in today timestamp: {full_today_with_sec}");
+        assert_eq!(full_today_no_sec.matches(':').count(), 1, "expected HH:MM without seconds: {full_today_no_sec}");
     }
 }

@@ -12,10 +12,10 @@ impl Plugin for CompressToFit {
         PluginMeta {
             id: "CompressToFit",
             name: "CompressToFit",
-            description: "Files over your upload limit are compressed on this PC to fit before they are sent: still pictures become JPEGs, and on Windows videos become MP4s. The file on disk stays as it is.",
+            description: "Automatically shrinks oversized videos (via Apple Silicon VideoToolbox H.264/AAC) and images to fit under Discord's 10 MB upload limit before sending. Original files on disk are never modified.",
             authors: &["RustCord"],
             vencord_equivalent: None,
-            default_enabled: false,
+            default_enabled: true,
             category: Category::Media,
         }
     }
@@ -24,15 +24,15 @@ impl Plugin for CompressToFit {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn off_until_turned_on() {
+    fn enabled_by_default_and_toggleable() {
         let mut plugins = crate::Rencord::load(None);
-        assert!(plugins.enabled("CompressToFit").is_none());
+        assert!(plugins.enabled("CompressToFit").is_some());
         let index = plugins
             .entries()
             .iter()
             .position(|p| p.meta.id == "CompressToFit")
             .unwrap();
-        plugins.set_enabled(index, true);
-        assert!(plugins.enabled("CompressToFit").is_some());
+        plugins.set_enabled(index, false);
+        assert!(plugins.enabled("CompressToFit").is_none());
     }
 }

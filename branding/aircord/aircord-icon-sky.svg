@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg-tone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1B1E25"/>
+      <stop offset="100%" stop-color="#111317"/>
+    </linearGradient>
+    <clipPath id="squircle">
+      <rect x="100" y="100" width="824" height="824" rx="186" ry="186"/>
+    </clipPath>
+  </defs>
+
+  <!-- macOS HIG Squircle: quiet matte obsidian neutral -->
+  <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#bg-tone)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" ry="184.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
+
+  <!-- AirCord Aerodynamic Cloud-Wing Mascot — Sky (#2FA4FF) -->
+  <g clip-path="url(#squircle)">
+    <path d="
+      M 512 272
+      C 608 272, 684 322, 720 398
+      C 758 378, 800 374, 822 390
+      C 838 402, 834 432, 810 462
+      C 790 486, 766 502, 748 514
+      C 766 544, 774 584, 760 626
+      C 740 688, 678 724, 608 724
+      C 568 724, 540 712, 512 712
+      C 484 712, 456 724, 416 724
+      C 346 724, 284 688, 264 626
+      C 250 584, 258 544, 276 514
+      C 258 502, 234 486, 214 462
+      C 190 432, 186 402, 202 390
+      C 224 374, 266 378, 304 398
+      C 340 322, 416 272, 512 272 Z"
+      fill="#2FA4FF"/>
+
+    <!-- Expressive Eyes (reference character + unified upper-left catchlight) -->
+    <g transform="rotate(-5 416 514)">
+      <ellipse cx="416" cy="514" rx="54" ry="62" fill="#111317"/>
+      <ellipse cx="400" cy="498" rx="26" ry="33" fill="#FFFFFF"/>
+    </g>
+    <g transform="rotate(5 608 514)">
+      <ellipse cx="608" cy="514" rx="54" ry="62" fill="#111317"/>
+      <ellipse cx="592" cy="498" rx="26" ry="33" fill="#FFFFFF"/>
+    </g>
+
+    <!-- Warm Friendly Smile -->
+    <path d="M 476 600 Q 512 644 548 600 Q 512 614 476 600 Z" fill="#111317"/>
+  </g>
+</svg>

@@ -98,18 +98,23 @@ fn kind(u: &PendingUpload) -> Option<Kind> {
             Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
         )
         .then_some(Kind::Picture),
-        #[cfg(any(windows, target_os = "macos"))]
         UploadData::Disk(path) => {
             let ext = path
                 .extension()
                 .and_then(|e| e.to_str())
                 .unwrap_or_default()
                 .to_ascii_lowercase();
-            matches!(
+            if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+                return Some(Kind::Picture);
+            }
+            #[cfg(any(windows, target_os = "macos"))]
+            if matches!(
                 ext.as_str(),
                 "mp4" | "m4v" | "mov" | "webm" | "mkv" | "avi" | "wmv"
-            )
-            .then_some(Kind::Video)
+            ) {
+                return Some(Kind::Video);
+            }
+            None
         }
         _ => None,
     }
@@ -357,6 +362,8 @@ impl RustCord {
         let Some(u) = self.uploads.get_mut(&channel).and_then(|l| l.get_mut(at)) else {
             return;
         };
+        let old_mb = u.size as f64 / MB as f64;
+        let new_mb = out.size as f64 / MB as f64;
         log::info!("CompressToFit: {} bytes → {} bytes", u.size, out.size);
         self.ctx.forget_image(&u.uri);
         u.data = out.data;
@@ -368,6 +375,7 @@ impl RustCord {
             edit.uri = u.uri.clone();
             rename(&mut edit.name, out.extension);
         }
+        self.toast(format!("Compressed {old_mb:.1} MB → {new_mb:.1} MB to fit upload limit"), false);
     }
 }
 
@@ -375,8 +383,25 @@ impl RustCord {
 fn compress(data: UploadData, cap: u64, progress: Arc<AtomicU8>) -> Option<Output> {
     match data {
         UploadData::Memory(bytes) => picture(&bytes, cap, &progress),
-        #[cfg(any(windows, target_os = "macos"))]
-        UploadData::Disk(path) => video::transcode(&path, cap, progress),
+        UploadData::Disk(path) => {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+                let bytes = std::fs::read(&path).ok()?;
+                return picture(&bytes, cap, &progress);
+            }
+            #[cfg(any(windows, target_os = "macos"))]
+            {
+                video::transcode(&path, cap, progress)
+            }
+            #[cfg(not(any(windows, target_os = "macos")))]
+            {
+                None
+            }
+        }
         _ => None,
     }
 }

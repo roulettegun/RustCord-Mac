@@ -886,6 +886,28 @@ pub struct LocalPrefs {
     /// When the warnings about people you blocked or ignored in voice were
     /// last answered.
     pub voice_warnings: crate::ui::voice_warning::Dismissed,
+    // ---- AirCord UX ----
+    /// Use AirCord Ember (#F04E23) as the interface accent when RGB mode is off.
+    pub ember_accent: bool,
+    /// Focus / Zen Mode: hide sidebars and floating user panel (`Cmd+Shift+F`).
+    pub zen_mode: bool,
+    /// Include instant in-memory message search results in `Cmd+K` default mode.
+    #[serde(default = "default_true")]
+    pub cmd_k_search_messages: bool,
+    /// Always show compact timestamps in the gutter for grouped messages.
+    pub always_show_timestamps: bool,
+    /// Show seconds in message timestamps (`Format::TimeSeconds` / `DateTimeSeconds`).
+    pub show_seconds_in_timestamps: bool,
+    /// Always display the live character counter above the message box.
+    pub composer_char_counter: bool,
+    /// Require `Cmd+Enter` (or `Ctrl+Enter` off macOS) to send; plain `Enter` inserts a newline.
+    pub cmd_enter_to_send: bool,
+    /// Skip the "Leaving AirCord" confirmation modal for external HTTP(S) links.
+    pub skip_external_link_warning: bool,
+    /// Hide blocked and ignored users' messages completely instead of collapsed fold rows.
+    pub hide_blocked_messages: bool,
+    /// Start AirCord with Ghost Mode enabled on launch.
+    pub ghost_mode_on_startup: bool,
 }
 
 /// What you picked in a forum's Sort & View menu (None: the forum's default).
@@ -1036,6 +1058,16 @@ impl Default for LocalPrefs {
             forum_views: Default::default(),
             forum_setup_hidden: Vec::new(),
             voice_warnings: Default::default(),
+            ember_accent: false,
+            zen_mode: false,
+            cmd_k_search_messages: true,
+            always_show_timestamps: false,
+            show_seconds_in_timestamps: false,
+            composer_char_counter: false,
+            cmd_enter_to_send: false,
+            skip_external_link_warning: false,
+            hide_blocked_messages: false,
+            ghost_mode_on_startup: false,
         }
     }
 }
@@ -1224,6 +1256,7 @@ pub fn apply_prefs(prefs: &LocalPrefs) {
     crate::dates::set_clock(prefs.clock());
     crate::spellcheck::ENABLED.store(prefs.spellcheck, Relaxed);
     crate::ui::STICKER_ANIM.store(sticker_animation(prefs.animate_stickers, prefs.high_performance), Relaxed);
+    crate::ui::SHOW_SECONDS.store(prefs.show_seconds_in_timestamps, Relaxed);
 }
 
 /// Discord's "Play sticker animations" (0 always, 1 on hover, 2 never) as
@@ -2475,5 +2508,48 @@ mod tests {
         std::fs::write(&file, r#"{"guild":null,"channel":null}"#).unwrap();
         assert!(super::load_nav(Some(&file)).unwrap().drafts.is_empty());
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn local_prefs_aircord_ux_roundtrip_and_legacy_defaults() {
+        // Legacy JSON missing all 10 new AirCord UX fields gets expected defaults.
+        let legacy: super::LocalPrefs = serde_json::from_str(r#"{"zoom":1.25}"#).unwrap();
+        assert!(legacy.cmd_k_search_messages);
+        assert!(!legacy.ember_accent);
+        assert!(!legacy.zen_mode);
+        assert!(!legacy.always_show_timestamps);
+        assert!(!legacy.show_seconds_in_timestamps);
+        assert!(!legacy.composer_char_counter);
+        assert!(!legacy.cmd_enter_to_send);
+        assert!(!legacy.skip_external_link_warning);
+        assert!(!legacy.hide_blocked_messages);
+        assert!(!legacy.ghost_mode_on_startup);
+
+        // Full round-trip with every AirCord UX field flipped from its default.
+        let custom = super::LocalPrefs {
+            ember_accent: true,
+            zen_mode: true,
+            cmd_k_search_messages: false,
+            always_show_timestamps: true,
+            show_seconds_in_timestamps: true,
+            composer_char_counter: true,
+            cmd_enter_to_send: true,
+            skip_external_link_warning: true,
+            hide_blocked_messages: true,
+            ghost_mode_on_startup: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&custom).unwrap();
+        let back: super::LocalPrefs = serde_json::from_str(&json).unwrap();
+        assert!(back.ember_accent);
+        assert!(back.zen_mode);
+        assert!(!back.cmd_k_search_messages);
+        assert!(back.always_show_timestamps);
+        assert!(back.show_seconds_in_timestamps);
+        assert!(back.composer_char_counter);
+        assert!(back.cmd_enter_to_send);
+        assert!(back.skip_external_link_warning);
+        assert!(back.hide_blocked_messages);
+        assert!(back.ghost_mode_on_startup);
     }
 }

@@ -130,7 +130,7 @@ fn webkit_role(name: &str) -> Option<&'static str> {
 /// YouTube player, the login page) and its job there (page, network…).
 fn describe(p: &ProcessInfo, main: bool, all: &[ProcessInfo], web: &WebPurposes) -> String {
     if main {
-        return "RustCord".into();
+        return "AirCord".into();
     }
     // Whose profile a WebView2 process serves: its own command line says, or
     // the one of the WebView2 process that started it.
@@ -156,7 +156,7 @@ fn describe(p: &ProcessInfo, main: bool, all: &[ProcessInfo], web: &WebPurposes)
         return format!("{}: {}", purpose(None), crate::i18n::tr(role));
     }
     match p.name.to_ascii_lowercase().as_str() {
-        "rustcord.exe" => crate::i18n::tr("RustCord helper").into(),
+        "rustcord.exe" => crate::i18n::tr("AirCord helper").into(),
         _ => p.name.clone(),
     }
 }
@@ -271,9 +271,9 @@ impl RustCord {
 
         ui.label(RichText::new(crate::i18n::tr("Process Viewer")).font(bold_font(20.0)).color(t.header_primary));
         ui.add_space(4.0);
-        ui.add(egui::Label::new(RichText::new(crate::i18n::tr("What RustCord is using right now: its own process and any helpers it has started. Updated every second while this page is open.")).size(14.0).color(t.text_muted)).wrap());
+        ui.add(egui::Label::new(RichText::new(crate::i18n::tr("What AirCord is using right now: its own process and any helpers it has started. Updated every second while this page is open.")).size(14.0).color(t.text_muted)).wrap());
         ui.add_space(16.0);
-        let desc = "Turns off extras so RustCord asks less of your PC: nothing animates, animated emoji stay still, stickers move only when you point at them, and Spotify links show a plain card until you press play. Your Discord settings stay as they are.";
+        let desc = "Turns off extras so AirCord asks less of your PC: nothing animates, animated emoji stay still, stickers move only when you point at them, and Spotify links show a plain card until you press play. Your Discord settings stay as they are.";
         if let Some(on) = super::settings::toggle_row(ui, t, "High Performance Mode", desc, self.prefs.high_performance) {
             self.prefs.high_performance = on;
             self.save_prefs();
@@ -293,10 +293,10 @@ impl RustCord {
         let (row, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
         let w = (width - gap * 3.0) / 4.0;
         let tiles = [
-            (mb(total_memory), "Memory", crate::i18n::trf("RAM only RustCord is using. This is the figure {monitor} shows.", &[("monitor", &crate::i18n::tr(MONITOR))])),
-            (mb(total_in_ram), "In RAM, with shared", crate::i18n::trf("Everything of RustCord's that is in RAM, including program files and fonts that {system} shares with other apps.", &[("system", &crate::i18n::tr(SYSTEM))])),
+            (mb(total_memory), "Memory", crate::i18n::trf("RAM only AirCord is using. This is the figure {monitor} shows.", &[("monitor", &crate::i18n::tr(MONITOR))])),
+            (mb(total_in_ram), "In RAM, with shared", crate::i18n::trf("Everything of AirCord's that is in RAM, including program files and fonts that {system} shares with other apps.", &[("system", &crate::i18n::tr(SYSTEM))])),
             (percent(total_cpu), "Processor", "Share of the whole processor used over the last second.".to_string()),
-            (threads.to_string(), "Threads", "Threads across RustCord and its helpers.".to_string()),
+            (threads.to_string(), "Threads", "Threads across AirCord and its helpers.".to_string()),
         ];
         for (i, (value, label, hint)) in tiles.iter().enumerate() {
             let r = Rect::from_min_size(pos2(row.left() + (w + gap) * i as f32, row.top()), vec2(w, 72.0));
@@ -356,7 +356,7 @@ impl RustCord {
 
         // ---- RustCord itself, in more detail ----
         if let Some(me) = pv.processes.first() {
-            ui.label(RichText::new(crate::i18n::tr("RustCord in detail")).font(bold_font(16.0)).color(t.header_primary));
+            ui.label(RichText::new(crate::i18n::tr("AirCord in detail")).font(bold_font(16.0)).color(t.header_primary));
             ui.add_space(8.0);
             let up = ui.input(|i| i.time) as u64;
             let uptime = if up >= 3600 {
@@ -367,9 +367,9 @@ impl RustCord {
                 crate::i18n::trf("{s} s", &[("s", &up)])
             };
             let rows = [
-                ("Reserved memory (commit)", mb(me.committed), crate::i18n::trf("Memory {system} has set aside for RustCord, whether it is in RAM or not.", &[("system", &crate::i18n::tr(SYSTEM))])),
+                ("Reserved memory (commit)", mb(me.committed), crate::i18n::trf("Memory {system} has set aside for AirCord, whether it is in RAM or not.", &[("system", &crate::i18n::tr(SYSTEM))])),
                 ("Most in RAM since it started", mb(me.peak_working_set), "The highest the \"In RAM, with shared\" figure has been.".to_string()),
-                ("Processor time used", format!("{:.1} s", me.cpu_seconds), "Total processor time since RustCord started.".to_string()),
+                ("Processor time used", format!("{:.1} s", me.cpu_seconds), "Total processor time since AirCord started.".to_string()),
                 ("Handles", me.handles.to_string(), "Open files, connections and other system objects.".to_string()),
                 ("Running for", uptime, String::new()),
             ];
@@ -396,7 +396,7 @@ impl RustCord {
             }
         });
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(crate::i18n::trf("Hands memory RustCord isn't using back to {system}. RustCord also does this by itself when it has been quiet for a while.", &[("system", &crate::i18n::tr(SYSTEM))])).size(13.0).color(t.text_muted)).wrap());
+        ui.add(egui::Label::new(RichText::new(crate::i18n::trf("Hands memory AirCord isn't using back to {system}. AirCord also does this by itself when it has been quiet for a while.", &[("system", &crate::i18n::tr(SYSTEM))])).size(13.0).color(t.text_muted)).wrap());
         if free {
             let before = crate::diagnostics::working_set_mb() as i64;
             crate::diagnostics::release_unused_memory();

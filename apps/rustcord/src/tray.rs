@@ -329,14 +329,41 @@ mod mac {
     struct MacTray {
         item: Retained<NSStatusItem>,
         target: Retained<TrayTarget>,
+        has_image: bool,
     }
 
     thread_local! {
         static TRAY: RefCell<Option<MacTray>> = const { RefCell::new(None) };
     }
 
+    const MENUBAR_SVG: &[u8] = include_bytes!("../assets/aircord-menubar.svg");
+
+    fn menubar_image(mtm: objc2::MainThreadMarker) -> Option<Retained<objc2_app_kit::NSImage>> {
+        use objc2_app_kit::NSImage;
+        use objc2_foundation::{NSData, NSSize};
+        use resvg::tiny_skia::{Pixmap, Transform};
+        use resvg::usvg::{self, TreeParsing};
+
+        let options = usvg::Options::default();
+        let tree = usvg::Tree::from_data(MENUBAR_SVG, &options).ok()?;
+        let mut pixmap = Pixmap::new(36, 28)?;
+        let w = tree.size.width().max(1.0);
+        let h = tree.size.height().max(1.0);
+        let scale = (36.0 / w).min(28.0 / h);
+        let tx = (36.0 - w * scale) * 0.5;
+        let ty = (28.0 - h * scale) * 0.5;
+        let tf = Transform::from_scale(scale, scale).post_translate(tx, ty);
+        resvg::Tree::from_usvg(&tree).render(tf, &mut pixmap.as_mut());
+        let png = pixmap.encode_png().ok()?;
+        let data = NSData::with_bytes(&png);
+        let image = NSImage::initWithData(mtm.alloc::<NSImage>(), &data)?;
+        image.setSize(NSSize::new(18.0, 14.0));
+        image.setTemplate(true);
+        Some(image)
+    }
+
     fn build_menu(mtm: objc2::MainThreadMarker, target: &TrayTarget, state: TrayState) -> Retained<NSMenu> {
-        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("RustCord Mac"));
+        let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str("AirCord"));
         let add = |title: &str, action: objc2::runtime::Sel| unsafe {
             let item = NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(mtm),
@@ -347,7 +374,7 @@ mod mac {
             item.setTarget(Some(target));
             menu.addItem(&item);
         };
-        add("Open RustCord Mac", sel!(onOpen:));
+        add("Open AirCord", sel!(onOpen:));
         if let Some(call) = state.call {
             menu.addItem(&NSMenuItem::separatorItem(mtm));
             add(if call.muted { "Unmute" } else { "Mute" }, sel!(onToggleMute:));
@@ -356,10 +383,10 @@ mod mac {
         }
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         add("Check For Updates…", sel!(onUpdates:));
-        add("About RustCord Mac", sel!(onAbout:));
-        add("Restart RustCord Mac", sel!(onRestart:));
+        add("About AirCord", sel!(onAbout:));
+        add("Restart AirCord", sel!(onRestart:));
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add("Quit RustCord Mac", sel!(onQuit:));
+        add("Quit AirCord", sel!(onQuit:));
         menu
     }
 
@@ -371,10 +398,19 @@ mod mac {
 
         let bar = NSStatusBar::systemStatusBar();
         let item = bar.statusItemWithLength(-1.0); // NSVariableStatusItemLength
-        if let Some(button) = item.button(mtm) {
-            button.setTitle(&NSString::from_str("RC"));
-            button.setToolTip(Some(&NSString::from_str("RustCord Mac")));
-        }
+        let has_image = if let Some(button) = item.button(mtm) {
+            button.setToolTip(Some(&NSString::from_str("AirCord")));
+            if let Some(img) = menubar_image(mtm) {
+                button.setImage(Some(&img));
+                button.setTitle(&NSString::from_str(""));
+                true
+            } else {
+                button.setTitle(&NSString::from_str("AC"));
+                false
+            }
+        } else {
+            false
+        };
         let menu = build_menu(mtm, &target, TrayState::default());
         item.setMenu(Some(&menu));
 
@@ -396,7 +432,7 @@ mod mac {
         register_url_handler();
 
         TRAY.with(|cell| {
-            *cell.borrow_mut() = Some(MacTray { item, target });
+            *cell.borrow_mut() = Some(MacTray { item, target, has_image });
         });
         Some(rx)
     }
@@ -416,13 +452,24 @@ mod mac {
             let borrow = cell.borrow();
             let Some(tray) = borrow.as_ref() else { return };
             if let Some(button) = tray.item.button(mtm) {
-                let title = match state.icon() {
-                    TrayIcon::Normal => "RC",
-                    TrayIcon::Unread => "RC•",
-                    TrayIcon::Connected => "RC 🎙",
-                    TrayIcon::Speaking => "RC 🟢",
-                    TrayIcon::Muted => "RC 🔇",
-                    TrayIcon::Deafened => "RC 🔕",
+                let title = if tray.has_image {
+                    match state.icon() {
+                        TrayIcon::Normal => "",
+                        TrayIcon::Unread => "•",
+                        TrayIcon::Connected => " 🎙",
+                        TrayIcon::Speaking => " 🟢",
+                        TrayIcon::Muted => " 🔇",
+                        TrayIcon::Deafened => " 🔕",
+                    }
+                } else {
+                    match state.icon() {
+                        TrayIcon::Normal => "AC",
+                        TrayIcon::Unread => "AC•",
+                        TrayIcon::Connected => "AC 🎙",
+                        TrayIcon::Speaking => "AC 🟢",
+                        TrayIcon::Muted => "AC 🔇",
+                        TrayIcon::Deafened => "AC 🔕",
+                    }
                 };
                 button.setTitle(&NSString::from_str(title));
             }

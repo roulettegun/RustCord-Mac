@@ -390,7 +390,7 @@ enum Locked {
 fn locked_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, why: Locked) {
     let why_text = crate::i18n::tr(match why {
         Locked::Web => "Change on discord.com",
-        Locked::Soon => "Not in RustCord yet",
+        Locked::Soon => "Not in AirCord yet",
         Locked::Always => "Always on",
     });
     let side_w = ui.painter().layout_no_wrap(why_text.to_string(), FontId::proportional(13.0), t.text_muted).size().x + 24.0;
@@ -679,12 +679,16 @@ const NAV: &[(&str, &[Page])] = &[
     ),
     ("Other", &[page(SettingsTab::Developer, "Developer", "developer", &[])]),
     (
-        "RustCord",
+        "AirCord",
         &[
+            page(SettingsTab::AirCordUx, "AirCord UX", "experimental", &["Appearance & Focus", "Command Palette & Search", "Chat & Composer", "Privacy & Links"]),
             page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
+            page(SettingsTab::MessageVault, "Message Vault", "privacy", &[]),
+            page(SettingsTab::KeywordRadar, "Keyword Radar", icon::SEARCH, &[]),
+            page(SettingsTab::MyToken, "My Token", icon::LOCK, &[]),
             page(SettingsTab::About, "About", icon::HELP, &[]),
         ],
     ),
@@ -930,7 +934,7 @@ impl RustCord {
                 let w = text_line(ui, x, card.center().y + 11.0, crate::i18n::tr("Edit Profiles"), FontId::proportional(13.0), t.text_normal, card.right() - 24.0 - x);
                 ui.painter().text(pos2(x + w + 5.0, card.center().y + 11.0), Align2::LEFT_CENTER, icon::EDIT, icon_font(11.0), t.text_normal);
                 if resp.clicked() {
-                    self.settings_tab = SettingsTab::Profiles;
+                    self.open_profile_editor(None);
                 }
             }
 
@@ -1046,7 +1050,7 @@ impl RustCord {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    ui.label(RichText::new(concat!("RustCord ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
+                    ui.label(RichText::new(concat!("AirCord ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
                 });
                 ui.add_space(16.0);
             });
@@ -1113,6 +1117,10 @@ impl RustCord {
                             SettingsTab::Experimental => self.experimental_tab(ui, &t),
                             SettingsTab::Plugins => self.plugins_tab(ui, &t),
                             SettingsTab::Themes => self.themes_tab(ui, &t),
+                            SettingsTab::AirCordUx => self.aircord_ux_tab(ui, &t),
+                            SettingsTab::MessageVault => self.message_vault_tab(ui, &t),
+                            SettingsTab::KeywordRadar => self.keyword_radar_tab(ui, &t),
+                            SettingsTab::MyToken => self.my_token_tab(ui, &t),
                             SettingsTab::About => self.about_tab(ui, &t),
                         }
                         ui.add_space(64.0);
@@ -1342,7 +1350,7 @@ impl RustCord {
                 }
             }
             if current.is_none() {
-                note(ui, t, "One of these is this RustCord: logging it out signs you out here.");
+                note(ui, t, "One of these is this AirCord: logging it out signs you out here.");
             }
             // (Discord's "Some older devices may not be shown here" note.)
             note(ui, t, if mfa { "Some older devices may not be shown here." } else { "Some older devices may not be shown here. To log them out, please change your password." });
@@ -1433,7 +1441,7 @@ impl RustCord {
             // The ways RustCord can answer (a security key or a texted code needs discord.com).
             let methods: Vec<String> = mfa["methods"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str()).filter(|k| matches!(*k, "totp" | "password" | "backup")).map(String::from).collect();
             if methods.is_empty() {
-                self.account_edit.error = Some(crate::i18n::tr("Discord wants a security key or a texted code for this, which RustCord can't do: make this change on discord.com.").into());
+                self.account_edit.error = Some(crate::i18n::tr("Discord wants a security key or a texted code for this, which AirCord can't do: make this change on discord.com.").into());
                 return;
             }
             self.account_edit.mfa_kind = methods[0].clone();
@@ -1608,7 +1616,7 @@ impl RustCord {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new(crate::i18n::tr("Changing your password logs your other devices out. RustCord stays signed in.")).size(13.0).color(t.text_muted));
+                        ui.label(RichText::new(crate::i18n::tr("Changing your password logs your other devices out. AirCord stays signed in.")).size(13.0).color(t.text_muted));
                     }
                     5 => {
                         ui.add(egui::Label::new(RichText::new(crate::i18n::tr("Log out every other device? Discord will ask you to verify it's you.")).size(14.0).color(t.text_normal)).wrap());
@@ -1711,14 +1719,14 @@ impl RustCord {
         self.proto_toggle(ui, t, &[8, 35], "Show my message content from Discoverable channels on web pages", "Allow message content that you send in Discoverable channels to appear on web pages. Admins of Discoverable servers control which channels are Discoverable. These messages will appear as you wrote them, but won't show your username.", true, true, true);
         self.proto_toggle(ui, t, &[19, 1], "Allow my voice to be recorded in Clips", "Allows your voice to be included when someone in the same voice channel uses Clips.", false, true, true);
         self.data_request(ui, t);
-        // RustCord's own: the registry behind the RustCord badge.
-        subheading(ui, t, "RustCord");
+        // AirCord's own: the registry behind the AirCord badge.
+        subheading(ui, t, "AirCord");
         let desc = if crate::registry::url().is_some() {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now (not while you're Invisible), and shows you theirs. While on, RustCord tells RustCord's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, RustCord doesn't contact it at all."
+            "Shows other AirCord users an AirCord badge on your profile, with how long you've used AirCord and whether you're on it now (not while you're Invisible), and shows you theirs. While on, AirCord tells AirCord's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, AirCord doesn't contact it at all."
         } else {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now. Badges are off in this build."
+            "Shows other AirCord users an AirCord badge on your profile, with how long you've used AirCord and whether you're on it now. Badges are off in this build."
         };
-        if let Some(v) = toggle_row(ui, t, "Show that I use RustCord", desc, self.prefs.share_rustcord) {
+        if let Some(v) = toggle_row(ui, t, "Show that I use AirCord", desc, self.prefs.share_rustcord) {
             self.prefs.share_rustcord = v;
             self.save_prefs();
             self.start_registry(true);
@@ -1893,7 +1901,7 @@ impl RustCord {
             self.prefs.desktop_notifications = v;
             self.save_prefs();
             if v {
-                crate::tray::notify(crate::tray::Notification { title: "RustCord".into(), text: crate::i18n::tr("Notifications are on.").into(), avatar: None, target: None });
+                crate::tray::notify(crate::tray::Notification { title: "AirCord".into(), text: crate::i18n::tr("Notifications are on.").into(), avatar: None, target: None });
             }
         }
         // (Discord's desktop app offers it on Windows only.)
@@ -2501,7 +2509,7 @@ impl RustCord {
         }
         // Discord's Nitro colour themes.
         subheading(ui, t, "Colour Themes");
-        note(ui, t, "Tints all of RustCord with one of Discord's gradients. The first one follows the theme you picked in Discord.");
+        note(ui, t, "Tints all of AirCord with one of Discord's gradients. The first one follows the theme you picked in Discord.");
         let choice = self.prefs.theme_color.clone();
         let account: Option<crate::style::Gradient> = match self.client_theme.preset.and_then(crate::style::gradient_preset) {
             Some(p) => Some(p.gradient()),
@@ -2551,7 +2559,7 @@ impl RustCord {
             self.save_prefs();
         }
         subheading(ui, t, "Zoom Level");
-        note(ui, t, "Make everything in RustCord bigger or smaller.");
+        note(ui, t, "Make everything in AirCord bigger or smaller.");
         let mut zoom = ui.ctx().zoom_factor() * 100.0;
         let r = ui.add(Slider::new(&mut zoom, 50.0..=200.0).clamping(egui::SliderClamping::Edits).step_by(10.0).suffix("%"));
         if r.drag_stopped() || (r.changed() && !r.dragged()) {
@@ -2561,13 +2569,13 @@ impl RustCord {
         }
         self.window_transparency_settings(ui, t);
         ui.add_space(12.0);
-        note(ui, t, "Custom themes and QuickCSS are under RustCord → Themes.");
+        note(ui, t, "Custom themes and QuickCSS are under AirCord → Themes.");
         if related(ui, t, "accessibility", "Accessibility", "Change saturation of colours, enable high-contrast mode and more") {
             self.go_settings(SettingsTab::Accessibility);
         }
 
         section(ui, t, 1, "UI Themes");
-        note(ui, t, "Changes the look and feel of all of RustCord. Your colour theme stays as it is.");
+        note(ui, t, "Changes the look and feel of all of AirCord. Your colour theme stays as it is.");
         let no_glass = self.see_through_unavailable();
         let glass = super::ui_theme::GlassSettings { transparency: &mut self.prefs.glass_transparency, unfocused: &mut self.prefs.glass_unfocused, unavailable: no_glass };
         let picked = super::ui_theme::picker(ui, t, self.prefs.ui_theme, glass);
@@ -2589,7 +2597,7 @@ impl RustCord {
         }
 
         section(ui, t, 2, "App Icon");
-        note(ui, t, "RustCord has one app icon.");
+        note(ui, t, "AirCord has one app icon.");
 
         section(ui, t, 3, "Messages");
         subheading(ui, t, "Show images, videos and lolcats...");
@@ -2723,7 +2731,7 @@ impl RustCord {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
         ui.painter().rect(rect, 8.0, t.input_bg, Stroke::new(1.0_f32, t.border_subtle));
         if ui.is_rect_visible(rect) {
-            const SAMPLE: &str = "Typing in RustCord can look like this!";
+            const SAMPLE: &str = "Typing in AirCord can look like this!";
             let sample = crate::i18n::tr(SAMPLE);
             let now = ui.input(|i| i.time);
             let motion = super::animating();
@@ -2907,7 +2915,7 @@ impl RustCord {
             self.save_prefs();
         }
         if ready {
-            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when RustCord is focused", "", false, true);
+            self.discord_toggle(ui, t, "gif_auto_play", "Play GIFs when AirCord is focused", "", false, true);
             self.discord_toggle(ui, t, "animate_emoji", "Play animated emojis", "", false, true);
             subheading(ui, t, "Play sticker animations");
             let st = self.sticker_animation().unwrap_or(0);
@@ -2959,12 +2967,12 @@ impl RustCord {
         #[cfg(target_os = "macos")]
         let Ok(exe) = std::env::current_exe() else { return };
         let opens = crate::autostart::opens_at_login(&exe);
-        if let Some(v) = toggle_row(ui, t, "Automatically open RustCord Mac when your computer starts up", "", opens) {
+        if let Some(v) = toggle_row(ui, t, "Automatically open AirCord when your computer starts up", "", opens) {
             crate::autostart::set(&exe, v, self.prefs.start_minimized);
         }
         // As in Discord: only with the switch above on, and off while it's off.
         let minimized = opens && self.prefs.start_minimized;
-        let picked = ui.add_enabled_ui(opens, |ui| toggle_row(ui, t, "Start RustCord Mac minimized", "Start RustCord Mac in the background, out of your way.", minimized)).inner;
+        let picked = ui.add_enabled_ui(opens, |ui| toggle_row(ui, t, "Start AirCord minimized", "Start AirCord in the background, out of your way.", minimized)).inner;
         if let Some(v) = picked {
             self.prefs.start_minimized = v;
             self.save_prefs();
@@ -2980,22 +2988,22 @@ impl RustCord {
             #[cfg(any(windows, target_os = "macos"))]
             self.startup_rows(ui, t);
             if self.tray_available() {
-                if let Some(v) = toggle_row(ui, t, "Minimize RustCord to System Tray", "Clicking X minimizes RustCord instead of closing it completely.", self.prefs.minimize_to_tray) {
+                if let Some(v) = toggle_row(ui, t, "Minimize AirCord to System Tray", "Clicking X minimizes AirCord instead of closing it completely.", self.prefs.minimize_to_tray) {
                     self.prefs.minimize_to_tray = v;
                     self.save_prefs();
                 }
             } else {
-                note(ui, t, "Clicking X closes RustCord: this desktop doesn't show notification-area icons.");
+                note(ui, t, "Clicking X closes AirCord: this desktop doesn't show notification-area icons.");
             }
             if cfg!(target_os = "linux") {
                 let shown = crate::window_buttons::shown(self.prefs.window_buttons);
-                if let Some(v) = toggle_row(ui, t, "Show Window Buttons", "Minimize, Maximize and Close in RustCord's title bar. Tiling window managers (i3, sway, Hyprland and the like) arrange windows themselves, so there RustCord leaves them out unless this is on.", shown) {
+                if let Some(v) = toggle_row(ui, t, "Show Window Buttons", "Minimize, Maximize and Close in AirCord's title bar. Tiling window managers (i3, sway, Hyprland and the like) arrange windows themselves, so there AirCord leaves them out unless this is on.", shown) {
                     self.prefs.window_buttons = Some(v);
                     self.save_prefs();
                 }
             }
             if cfg!(windows) {
-                if let Some(v) = toggle_row(ui, t, "Use Windows' Title Bar", "Show Windows' own title bar and window frame instead of RustCord's. Some older graphics drivers draw RustCord's out of place (a black bar at the top, clicks landing below the pointer); RustCord switches by itself when it sees that.", self.native_frame) {
+                if let Some(v) = toggle_row(ui, t, "Use Windows' Title Bar", "Show Windows' own title bar and window frame instead of AirCord's. Some older graphics drivers draw AirCord's out of place (a black bar at the top, clicks landing below the pointer); AirCord switches by itself when it sees that.", self.native_frame) {
                     self.set_windows_title_bar(ui.ctx(), v);
                 }
             }
@@ -3017,7 +3025,7 @@ impl RustCord {
 
         section(ui, t, general + 1, "Default Keybinds");
         use super::shortcuts::{group_note, groups, hint, key_text, COMBOS_TOGGLE, MAC};
-        note(ui, t, &crate::i18n::trf("RustCord's built-in keyboard shortcuts. {keys} shows them anywhere.", &[("keys", &hint(COMBOS_TOGGLE, MAC))]));
+        note(ui, t, &crate::i18n::trf("AirCord's built-in keyboard shortcuts. {keys} shows them anywhere.", &[("keys", &hint(COMBOS_TOGGLE, MAC))]));
         for (name, list) in groups(MAC) {
             subheading(ui, t, name);
             if let Some(n) = group_note(name) {
@@ -3045,7 +3053,7 @@ impl RustCord {
 
     fn language_tab(&mut self, ui: &mut Ui, t: &Theme) {
         section(ui, t, 0, "Select a Language");
-        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. RustCord's own menus and settings follow it too.");
+        note(ui, t, "Choose the language Discord uses for your account, in its official apps and emails. AirCord's own menus and settings follow it too.");
         if self.settings_ready(ui, t) {
             let current = self.setting_value("locale").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| "en-US".into());
             let (flag, label) = LOCALES.iter().find(|(k, ..)| *k == current).map_or(("", current.as_str()), |(_, f, l)| (*f, *l));
@@ -3098,7 +3106,7 @@ impl RustCord {
         }
         self.sync_rpc_presence();
         // (RustCord's own: the system tells which song a browser plays.)
-        if let Some(on) = toggle_row(ui, t, "Share what I play on SoundCloud", "Shows the song you play on SoundCloud in your browser as \"Listening to SoundCloud\", like Spotify's. To find its cover and page, RustCord asks SoundCloud about the track (its title and artist).", self.prefs.soundcloud_status) {
+        if let Some(on) = toggle_row(ui, t, "Share what I play on SoundCloud", "Shows the song you play on SoundCloud in your browser as \"Listening to SoundCloud\", like Spotify's. To find its cover and page, AirCord asks SoundCloud about the track (its title and artist).", self.prefs.soundcloud_status) {
             self.prefs.soundcloud_status = on;
             self.save_prefs();
         }
@@ -3226,8 +3234,8 @@ impl RustCord {
         heading(ui, t, "Themes");
         ui.label(
             RichText::new(crate::i18n::tr(
-                "RustCord uses a Vencord or BetterDiscord theme's colours (--background-primary, --text-normal, --brand-experiment, …), \
-                 the font it names if it's installed on this PC, and its wallpaper. A theme's layout can't be copied: RustCord draws its own.",
+                "AirCord uses a Vencord or BetterDiscord theme's colours (--background-primary, --text-normal, --brand-experiment, …), \
+                 the font it names if it's installed on this PC, and its wallpaper. A theme's layout can't be copied: AirCord draws its own.",
             ))
             .color(t.text_muted),
         );
@@ -3314,7 +3322,7 @@ impl RustCord {
         let themes = extra.local.take().unwrap_or_else(crate::theme_files::list);
 
         subheading(ui, t, "Local Themes");
-        note(ui, t, "Put theme files (.css) in RustCord's themes folder, or drop them onto this page.");
+        note(ui, t, "Put theme files (.css) in AirCord's themes folder, or drop them onto this page.");
         let mut added = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
@@ -3387,14 +3395,14 @@ impl RustCord {
         ui.add_space(16.0);
         subheading(ui, t, "Wallpaper");
         let status = match (&self.theme_extra.wallpaper_texture, &self.theme_extra.wallpaper_error) {
-            (Some(_), _) => crate::i18n::tr("The theme's wallpaper is shown behind RustCord.").to_string(),
+            (Some(_), _) => crate::i18n::tr("The theme's wallpaper is shown behind AirCord.").to_string(),
             (None, Some(e)) => crate::i18n::trf("Couldn't load the theme's wallpaper: {e}", &[("e", e)]),
             (None, None) => crate::i18n::tr("Loading the theme's wallpaper…").to_string(),
         };
         note(ui, t, &status);
         if self.theme_extra.wallpaper_texture.is_some() {
             self.glass_transparency_slider(ui, t, "theme_wallpaper_clear");
-            note(ui, t, "How much of the wallpaper shows through RustCord's panels.");
+            note(ui, t, "How much of the wallpaper shows through AirCord's panels.");
         }
     }
 
@@ -3412,15 +3420,15 @@ impl RustCord {
             note(ui, t, "The see-through window needs Windows 11 22H2 or later, so here the panels stay opaque.");
             return;
         }
-        note(ui, t, "The theme is made for a see-through window, so what is behind RustCord shows through its panels.");
+        note(ui, t, "The theme is made for a see-through window, so what is behind AirCord shows through its panels.");
         // (The macOS UI theme's window is always Acrylic.)
         if !self.prefs.ui_theme.see_through() {
             let current = Material::CHOICES.iter().position(|m| *m == self.prefs.see_through_material).unwrap_or(0);
             let desc = match Material::CHOICES[current] {
-                Material::Mica => "Your desktop wallpaper, blurred and tinted: the windows behind RustCord don't show. Windows turns it plain while another window is in use.",
+                Material::Mica => "Your desktop wallpaper, blurred and tinted: the windows behind AirCord don't show. Windows turns it plain while another window is in use.",
                 Material::MicaAlt => "Mica with more of your wallpaper's colour, as Windows' tabbed windows have it. Windows turns it plain while another window is in use.",
                 // (The last two are the window transparency slider's, never picked here.)
-                Material::Acrylic | Material::Blurred | Material::Clear => "What is behind RustCord, other windows included, blurred.",
+                Material::Acrylic | Material::Blurred | Material::Clear => "What is behind AirCord, other windows included, blurred.",
             };
             let names = Material::CHOICES.map(Material::name);
             // (The window follows on the next frame, see `sync_backdrop`.)
@@ -3432,7 +3440,7 @@ impl RustCord {
                 note(ui, t, "Mica shows the wallpaper set in Windows Settings, not a live one from an app such as Wallpaper Engine. Acrylic shows that too.");
             }
             if self.prefs.see_through_material == Material::Acrylic {
-                let desc = "When off, RustCord turns solid while you use another window, like Windows' own see-through windows.";
+                let desc = "When off, AirCord turns solid while you use another window, like Windows' own see-through windows.";
                 if let Some(on) = toggle_row(ui, t, "Stay see-through when unfocused", desc, self.prefs.glass_unfocused) {
                     self.prefs.glass_unfocused = on;
                     self.save_prefs();
@@ -3440,7 +3448,7 @@ impl RustCord {
             }
         }
         self.glass_transparency_slider(ui, t, "theme_window_clear");
-        note(ui, t, "How much of what is behind RustCord shows through its window.");
+        note(ui, t, "How much of what is behind AirCord shows through its window.");
     }
 
     /// The see-through panels' Transparency (the macOS UI theme's setting too).
@@ -3458,7 +3466,7 @@ impl RustCord {
     fn window_transparency_settings(&mut self, ui: &mut Ui, t: &Theme) {
         ui.add_space(16.0);
         subheading(ui, t, "Window Transparency");
-        note(ui, t, "Let what is behind RustCord, such as your wallpaper, show through your colour theme. 0% turns it off.");
+        note(ui, t, "Let what is behind AirCord, such as your wallpaper, show through your colour theme. 0% turns it off.");
         if self.theme_brings_transparency() {
             note(ui, t, "Your theme decides this itself.");
             return;
@@ -3482,7 +3490,7 @@ impl RustCord {
                 self.save_prefs();
             }
         } else if !self.window_see_through() {
-            note(ui, t, "Restart RustCord to see it.");
+            note(ui, t, "Restart AirCord to see it.");
         }
     }
 }
@@ -3524,7 +3532,7 @@ impl RustCord {
             names.push(if listing { crate::i18n::tr("Looking for cameras…").to_string() } else { crate::i18n::tr("No camera found").to_string() });
         }
         let options: Vec<&str> = names.iter().map(String::as_str).collect();
-        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera RustCord turns on in a call (the camera button in the call's controls).", &options, current) {
+        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera AirCord turns on in a call (the camera button in the call's controls).", &options, current) {
             if let Some(d) = devices.get(i) {
                 self.voice_ui.prefs.camera_device = Some(d.id.clone());
                 self.voice_ui.prefs.camera_device_name = Some(d.name.clone());
@@ -3618,7 +3626,7 @@ impl RustCord {
             }
         }
         if self.voice_ui.prefs.push_to_talk && self.voice_ui.prefs.ptt_key == 0 {
-            note(ui, t, "Until a shortcut is set, RustCord keeps sending while you speak.");
+            note(ui, t, "Until a shortcut is set, AirCord keeps sending while you speak.");
         }
         ui.add_space(8.0);
     }
@@ -3683,7 +3691,7 @@ impl RustCord {
         });
         // Discord's descriptions, under the two that need one.
         match which {
-            Toggle::ScreenShare => note(ui, t, "Toggle to start/stop streaming in your current voice channel. Streams can only be started with this keybind if RustCord recognizes the game you are currently playing (Settings → Experimental → Detect Running Games)."),
+            Toggle::ScreenShare => note(ui, t, "Toggle to start/stop streaming in your current voice channel. Streams can only be started with this keybind if AirCord recognizes the game you are currently playing (Settings → Experimental → Detect Running Games)."),
             Toggle::StreamerMode => note(ui, t, "Toggle to enable/disable Streamer Mode."),
             Toggle::Mute | Toggle::Deafen => {}
         }
@@ -3735,11 +3743,11 @@ impl RustCord {
         use crate::voice_call::{OverlayNames, OverlayWidgetKind};
         section(ui, t, 0, "Overview");
         let about = if cfg!(target_os = "linux") {
-            "Shows the overlay over games under X11 or XWayland, while a compositor runs. RustCord draws it in see-through windows of its own: nothing is added to the game. New on Linux."
+            "Shows the overlay over games under X11 or XWayland, while a compositor runs. AirCord draws it in see-through windows of its own: nothing is added to the game. New on Linux."
         } else if cfg!(target_os = "macos") {
-            "Shows the overlay over games, fullscreen ones too. RustCord draws it in see-through windows of its own: nothing is added to the game. New on macOS."
+            "Shows the overlay over games, fullscreen ones too. AirCord draws it in see-through windows of its own: nothing is added to the game. New on macOS."
         } else {
-            "Shows the overlay over games in windowed or borderless mode. RustCord draws it in see-through windows of its own: nothing is added to the game."
+            "Shows the overlay over games in windowed or borderless mode. AirCord draws it in see-through windows of its own: nothing is added to the game."
         };
         if let Some(v) = toggle_row(ui, t, "Enable Overlay", about, self.voice_ui.prefs.game_overlay) {
             self.voice_ui.prefs.game_overlay = v;
@@ -3975,8 +3983,8 @@ impl RustCord {
         match self.voice_ui.mic_test.as_ref().and_then(|m| m.error()) {
             Some(e) => ui.label(RichText::new(e).size(13.0).color(t.danger)),
             // (With automatic sensitivity, speech decides what is sent, not the level.)
-            None if auto => ui.label(RichText::new(crate::i18n::tr("Say something: RustCord plays your voice back the way others hear it.")).size(13.0).color(t.text_muted)),
-            None => ui.label(RichText::new(crate::i18n::tr("Say something: RustCord plays your voice back the way others hear it. The bright part of the meter is what gets sent.")).size(13.0).color(t.text_muted)),
+            None if auto => ui.label(RichText::new(crate::i18n::tr("Say something: AirCord plays your voice back the way others hear it.")).size(13.0).color(t.text_muted)),
+            None => ui.label(RichText::new(crate::i18n::tr("Say something: AirCord plays your voice back the way others hear it. The bright part of the meter is what gets sent.")).size(13.0).color(t.text_muted)),
         };
 
         ui.add_space(18.0);
@@ -4047,7 +4055,7 @@ impl RustCord {
         }
         subheading(ui, t, "Input Mode");
         let ptt = self.voice_ui.prefs.push_to_talk;
-        let activity = if auto { "RustCord sends while it hears you speak." } else { "RustCord sends while you speak, above the Input Sensitivity level." };
+        let activity = if auto { "AirCord sends while it hears you speak." } else { "AirCord sends while you speak, above the Input Sensitivity level." };
         for (on, title, desc) in [
             (false, "Voice Activity", activity),
             (true, "Push to Talk", "Your microphone is sent only while you hold the shortcut, in any app."),
@@ -4077,7 +4085,7 @@ impl RustCord {
             ui,
             t,
             "Fix Frozen Fullscreen Games",
-            "On some PCs, Windows can't capture a game in exclusive fullscreen, and your stream freezes. RustCord then makes the game's window one pixel taller while you stream it, so Windows can capture it. This can cost the game a little performance.",
+            "On some PCs, Windows can't capture a game in exclusive fullscreen, and your stream freezes. AirCord then makes the game's window one pixel taller while you stream it, so Windows can capture it. This can cost the game a little performance.",
             self.voice_ui.prefs.fullscreen_fix,
         ) {
             self.voice_ui.prefs.fullscreen_fix = on;
@@ -4152,7 +4160,7 @@ impl RustCord {
             self.voice_ui.prefs.video_hardware_acceleration = v;
             self.voice_ui.changed();
         }
-        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to RustCord's log file, for tracking down a problem.", self.prefs.debug_logging) {
+        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to AirCord's log file, for tracking down a problem.", self.prefs.debug_logging) {
             self.prefs.debug_logging = v;
             self.save_prefs();
         }
@@ -4246,37 +4254,503 @@ pub fn mic_meter(ui: &mut Ui, level_db: f32, threshold_db: f32, width: f32) {
     }
 }
 
-/// The invite code of RustCord's community server (About's "Join the
-/// RustCord community"; the button is hidden while this is empty).
-const COMMUNITY_INVITE: &str = "TgKP2PYwc8";
-
 impl RustCord {
+    fn message_vault_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        heading(ui, t, "Message Vault");
+        ui.label(
+            RichText::new("Persistent local archive of deleted and edited messages across all servers and DMs. Stored only on your Mac.")
+                .size(13.5)
+                .color(t.text_muted),
+        );
+        ui.add_space(14.0);
+
+        let (del_count, ed_count) = self.vault.counts();
+        let mut enabled = self.vault.enabled;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            if ui.checkbox(&mut enabled, RichText::new("Auto-capture deleted & edited messages").size(13.5).color(t.header_primary)).changed() {
+                self.vault.set_enabled(enabled);
+            }
+            ui.label(
+                RichText::new(format!("{del_count} deleted · {ed_count} edited"))
+                    .size(12.5)
+                    .color(t.text_muted),
+            );
+        });
+
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let search_w = (ui.available_width() - 270.0).clamp(160.0, 340.0);
+            ui.add_sized(
+                vec2(search_w, 28.0),
+                egui::TextEdit::singleline(&mut self.vault.search)
+                    .hint_text("Search author, message, channel, server..."),
+            );
+            for (idx, lbl) in [(0u8, "All"), (1, "Deleted"), (2, "Edited")] {
+                let active = self.vault.filter == idx;
+                let btn = egui::Button::new(
+                    RichText::new(lbl)
+                        .size(12.5)
+                        .color(if active { Color32::WHITE } else { t.text_normal }),
+                )
+                .fill(if active { t.accent } else { t.input_bg })
+                .rounding(6.0);
+                if ui.add(btn).clicked() {
+                    self.vault.filter = idx;
+                }
+            }
+        });
+
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if ui.button(RichText::new("Copy Markdown").size(12.5)).clicked() {
+                let md = self.vault.export_markdown();
+                ui.ctx().copy_text(md);
+                self.toast("Vault copied as Markdown.", false);
+            }
+            if ui.button(RichText::new("Export JSON").size(12.5)).clicked() {
+                let json = self.vault.export_json();
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("aircord-message-vault.json")
+                    .add_filter("JSON", &["json"])
+                    .save_file()
+                {
+                    match std::fs::write(&path, json) {
+                        Ok(_) => self.toast(format!("Exported to {}", path.display()), false),
+                        Err(e) => self.toast(format!("Export failed: {e}"), true),
+                    }
+                }
+            }
+            if !self.vault.entries.is_empty()
+                && ui
+                    .add(
+                        egui::Button::new(RichText::new("Purge Vault").size(12.5).color(t.danger))
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::new(1.0_f32, t.danger))
+                            .rounding(6.0),
+                    )
+                    .clicked()
+            {
+                self.vault.clear();
+                self.toast("Message Vault cleared.", false);
+            }
+        });
+
+        ui.add_space(14.0);
+        let q = self.vault.search.trim().to_lowercase();
+        let filter = self.vault.filter;
+        let matching: Vec<crate::vault::VaultEntry> = self
+            .vault
+            .entries
+            .iter()
+            .filter(|e| match filter {
+                1 => e.kind == crate::vault::VaultKind::Deleted,
+                2 => e.kind == crate::vault::VaultKind::Edited,
+                _ => true,
+            })
+            .filter(|e| {
+                q.is_empty()
+                    || e.author_name.to_lowercase().contains(&q)
+                    || e.old_content.to_lowercase().contains(&q)
+                    || e.new_content.as_deref().unwrap_or("").to_lowercase().contains(&q)
+                    || e.channel_name.to_lowercase().contains(&q)
+                    || e.guild_name.to_lowercase().contains(&q)
+            })
+            .take(150)
+            .cloned()
+            .collect();
+
+        if matching.is_empty() {
+            ui.label(
+                RichText::new(if self.vault.entries.is_empty() {
+                    "No deleted or edited messages captured yet. AirCord logs them automatically as they happen."
+                } else {
+                    "No entries match your filter."
+                })
+                .size(13.5)
+                .color(t.text_muted),
+            );
+            return;
+        }
+
+        let mut jump_to: Option<(Option<Id>, Id)> = None;
+        let card_w = ui.available_width().min(680.0);
+        for entry in matching {
+            let is_del = entry.kind == crate::vault::VaultKind::Deleted;
+            let stripe = if is_del { t.danger } else { t.accent };
+            let badge = if is_del { "DELETED" } else { "EDITED" };
+
+            Frame::none()
+                .fill(t.input_bg)
+                .rounding(8.0)
+                .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                .inner_margin(Margin::symmetric(12.0, 10.0))
+                .show(ui, |ui| {
+                    ui.set_width((card_w - 24.0).max(200.0));
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(badge).size(10.5).strong().color(stripe));
+                        ui.label(RichText::new(&entry.author_name).size(13.0).strong().color(t.header_primary));
+                        ui.label(
+                            RichText::new(format!("{} / #{} · {}", entry.guild_name, entry.channel_name, entry.captured_at))
+                                .size(11.5)
+                                .color(t.text_muted),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Jump").clicked() {
+                                jump_to = Some((entry.guild_id.map(Id), Id(entry.channel_id)));
+                            }
+                            if ui.small_button("Copy").clicked() {
+                                let txt = match &entry.new_content {
+                                    Some(new) => format!("Before: {}\nAfter: {}", entry.old_content, new),
+                                    None => entry.old_content.clone(),
+                                };
+                                ui.ctx().copy_text(txt);
+                                self.toast("Copied entry.", false);
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    if is_del {
+                        if !entry.old_content.is_empty() {
+                            ui.add(
+                                egui::Label::new(RichText::new(&entry.old_content).size(13.5).color(t.text_normal))
+                                    .wrap()
+                                    .selectable(true),
+                            );
+                        }
+                        for att in &entry.attachments {
+                            ui.label(RichText::new(format!("Attachment: {att}")).size(12.0).color(t.text_muted));
+                        }
+                    } else {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!("- {}", entry.old_content))
+                                    .size(13.0)
+                                    .strikethrough()
+                                    .color(t.text_muted),
+                            )
+                            .wrap()
+                            .selectable(true),
+                        );
+                        if let Some(new) = &entry.new_content {
+                            ui.add(
+                                egui::Label::new(RichText::new(format!("+ {new}")).size(13.5).color(t.text_normal))
+                                    .wrap()
+                                    .selectable(true),
+                            );
+                        }
+                    }
+                });
+            ui.add_space(8.0);
+        }
+
+        if let Some((gid, cid)) = jump_to {
+            self.settings_open = false;
+            self.friends_open = false;
+            self.current_guild = gid;
+            self.current_channel = Some(cid);
+            self.ensure_loaded(cid);
+        }
+    }
+
+    fn keyword_radar_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        heading(ui, t, "Keyword Radar & Local Aliases");
+        ui.label(
+            RichText::new("Get alerted when watched words appear anywhere in your servers or DMs — even without an @ping. Prefix with word: for whole-word matching.")
+                .size(13.5)
+                .color(t.text_muted),
+        );
+        ui.add_space(14.0);
+
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            if ui
+                .checkbox(
+                    &mut self.radar.enabled,
+                    RichText::new("Enable Keyword Radar").size(13.5).color(t.header_primary),
+                )
+                .changed()
+            {
+                self.radar.save();
+            }
+            if ui
+                .checkbox(
+                    &mut self.radar.notify_macos,
+                    RichText::new("Native macOS notifications").size(13.5).color(t.header_primary),
+                )
+                .changed()
+            {
+                self.radar.save();
+            }
+        });
+
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let resp = ui.add_sized(
+                vec2(280.0, 28.0),
+                egui::TextEdit::singleline(&mut self.radar.new_keyword)
+                    .hint_text("Add keyword (e.g. revan or word:drop)..."),
+            );
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button(RichText::new("Add Keyword").size(12.5)).clicked() || enter {
+                let kw = std::mem::take(&mut self.radar.new_keyword);
+                if self.radar.add_keyword(&kw) {
+                    self.toast(format!("Watching keyword \"{}\"", kw.trim()), false);
+                }
+            }
+            if !self.radar.hits.is_empty() && ui.button(RichText::new("Clear Hits").size(12.5)).clicked() {
+                self.radar.clear_hits();
+            }
+        });
+
+        ui.add_space(10.0);
+        let mut remove_kw: Option<usize> = None;
+        if self.radar.keywords.is_empty() {
+            ui.label(RichText::new("No watched keywords yet.").size(12.5).color(t.text_muted));
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for (i, kw) in self.radar.keywords.iter().enumerate() {
+                    Frame::none()
+                        .fill(t.input_bg)
+                        .rounding(6.0)
+                        .stroke(Stroke::new(1.0_f32, t.accent))
+                        .inner_margin(Margin::symmetric(8.0, 4.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new(kw).size(12.5).color(t.header_primary));
+                                if ui.small_button("×").clicked() {
+                                    remove_kw = Some(i);
+                                }
+                            });
+                        });
+                }
+            });
+        }
+        if let Some(idx) = remove_kw {
+            self.radar.remove_keyword(idx);
+        }
+
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("Recent Radar Hits ({})", self.radar.hits.len()))
+                    .size(14.0)
+                    .strong()
+                    .color(t.header_primary),
+            );
+            ui.add_space(10.0);
+            ui.add_sized(
+                vec2(220.0, 24.0),
+                egui::TextEdit::singleline(&mut self.radar.search).hint_text("Filter hits..."),
+            );
+        });
+        ui.add_space(8.0);
+
+        let q = self.radar.search.trim().to_lowercase();
+        let hits: Vec<crate::radar::RadarHit> = self
+            .radar
+            .hits
+            .iter()
+            .filter(|h| {
+                q.is_empty()
+                    || h.keyword.to_lowercase().contains(&q)
+                    || h.author_name.to_lowercase().contains(&q)
+                    || h.content.to_lowercase().contains(&q)
+                    || h.channel_name.to_lowercase().contains(&q)
+                    || h.guild_name.to_lowercase().contains(&q)
+            })
+            .take(80)
+            .cloned()
+            .collect();
+
+        let mut jump_to: Option<(Option<Id>, Id)> = None;
+        let card_w = ui.available_width().min(680.0);
+        if hits.is_empty() {
+            ui.label(RichText::new("No radar hits yet.").size(13.0).color(t.text_muted));
+        } else {
+            for hit in hits {
+                Frame::none()
+                    .fill(t.input_bg)
+                    .rounding(8.0)
+                    .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                    .inner_margin(Margin::symmetric(12.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.set_width((card_w - 24.0).max(200.0));
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("[{}]", hit.keyword)).size(11.0).strong().color(t.accent));
+                            ui.label(RichText::new(&hit.author_name).size(13.0).strong().color(t.header_primary));
+                            ui.label(
+                                RichText::new(format!("{} / #{} · {}", hit.guild_name, hit.channel_name, hit.captured_at))
+                                    .size(11.5)
+                                    .color(t.text_muted),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("Jump").clicked() {
+                                    jump_to = Some((hit.guild_id.map(Id), Id(hit.channel_id)));
+                                }
+                                if ui.small_button("Copy").clicked() {
+                                    ui.ctx().copy_text(hit.content.clone());
+                                    self.toast("Copied hit.", false);
+                                }
+                            });
+                        });
+                        ui.add_space(4.0);
+                        ui.add(
+                            egui::Label::new(RichText::new(&hit.content).size(13.0).color(t.text_normal))
+                                .wrap()
+                                .selectable(true),
+                        );
+                    });
+                ui.add_space(6.0);
+            }
+        }
+
+        ui.add_space(18.0);
+        ui.label(RichText::new("Local Server / Channel / DM Aliases").size(14.0).strong().color(t.header_primary));
+        ui.label(
+            RichText::new("Right-click any server, channel, or DM → Local Rename to set a private local name.")
+                .size(12.5)
+                .color(t.text_muted),
+        );
+        ui.add_space(8.0);
+
+        let guild_aliases: Vec<(u64, String)> = self.radar.guild_aliases.iter().map(|(&k, v)| (k, v.clone())).collect();
+        let channel_aliases: Vec<(u64, String)> = self.radar.channel_aliases.iter().map(|(&k, v)| (k, v.clone())).collect();
+        if guild_aliases.is_empty() && channel_aliases.is_empty() {
+            ui.label(RichText::new("No local aliases set.").size(12.5).color(t.text_muted));
+        } else {
+            for (gid, alias) in guild_aliases {
+                let orig = self.store.guilds.get(&Id(gid)).map(|g| g.guild.name.as_str()).unwrap_or("Server");
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Server: {orig} → {alias}")).size(13.0).color(t.text_normal));
+                    if ui.small_button("Reset").clicked() {
+                        self.radar.set_guild_alias(Id(gid), "");
+                    }
+                });
+            }
+            for (cid, alias) in channel_aliases {
+                let orig = self
+                    .store
+                    .channels
+                    .get(&Id(cid))
+                    .and_then(|c| c.name.as_deref())
+                    .unwrap_or("Channel / DM");
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("#{orig} → {alias}")).size(13.0).color(t.text_normal));
+                    if ui.small_button("Reset").clicked() {
+                        self.radar.set_channel_alias(Id(cid), "");
+                    }
+                });
+            }
+        }
+
+        if let Some((gid, cid)) = jump_to {
+            self.settings_open = false;
+            self.friends_open = false;
+            self.current_guild = gid;
+            self.current_channel = Some(cid);
+            self.ensure_loaded(cid);
+        }
+    }
+
+    fn my_token_tab(&mut self, ui: &mut Ui, t: &Theme) {
+        heading(ui, t, "My Token");
+        ui.label(
+            RichText::new(crate::i18n::tr("Keep this secret. Anyone with your Discord token can access your account."))
+                .size(14.0)
+                .color(t.text_muted),
+        );
+        ui.add_space(16.0);
+
+        let Some(token) = self.active_token().map(str::to_owned) else {
+            ui.label(RichText::new(crate::i18n::tr("No active session token.")).size(14.0).color(t.text_muted));
+            return;
+        };
+
+        let reveal_id = egui::Id::new("my_token_revealed");
+        let mut revealed = ui.ctx().data(|d| d.get_temp::<bool>(reveal_id).unwrap_or(false));
+
+        let box_w = ui.available_width().min(620.0);
+        if !revealed {
+            let (rect, resp) = ui.allocate_exact_size(vec2(box_w, 54.0), egui::Sense::click());
+            let fill = if resp.hovered() {
+                Color32::from_rgb(56, 58, 66)
+            } else {
+                Color32::from_rgb(38, 40, 46)
+            };
+            ui.painter().rect_filled(rect, 8.0, fill);
+            ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0_f32, t.border_subtle));
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                crate::i18n::tr("Click to reveal token"),
+                FontId::proportional(14.0),
+                if resp.hovered() { t.header_primary } else { t.text_muted },
+            );
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                revealed = true;
+            }
+        } else {
+            Frame::none()
+                .fill(t.input_bg)
+                .rounding(8.0)
+                .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                .inner_margin(Margin::symmetric(14.0, 12.0))
+                .show(ui, |ui| {
+                    ui.set_width(box_w - 28.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&token)
+                                .font(FontId::monospace(13.0))
+                                .color(t.header_primary),
+                        )
+                        .wrap()
+                        .selectable(true),
+                    );
+                });
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                if ui.button(RichText::new(crate::i18n::tr("Hide")).size(13.0)).clicked() {
+                    revealed = false;
+                }
+                if ui.button(RichText::new(crate::i18n::tr("Copy Token")).size(13.0)).clicked() {
+                    ui.ctx().copy_text(token);
+                    self.toast(crate::i18n::tr("Token copied to clipboard."), false);
+                }
+            });
+        }
+
+        ui.ctx().data_mut(|d| d.insert_temp(reveal_id, revealed));
+    }
+
     fn about_tab(&mut self, ui: &mut Ui, t: &Theme) {
         ui.horizontal(|ui| {
             ui.add(egui::Image::new(super::badges::rustcord_icon()).fit_to_exact_size(vec2(64.0, 64.0)));
             ui.add_space(12.0);
             ui.vertical(|ui| {
-                ui.add_space(10.0);
-                ui.label(RichText::new("RustCord").font(bold_font(24.0)).color(t.header_primary));
-                ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(14.0).color(t.text_muted));
+                ui.add_space(6.0);
+                ui.label(RichText::new("AirCord").font(bold_font(24.0)).color(t.header_primary));
+                ui.label(RichText::new("As light as air.").size(14.0).color(t.text_normal));
+                ui.label(RichText::new(crate::i18n::trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))])).size(13.0).color(t.text_muted));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                // (Starring happens on GitHub: this opens RustCord's page there,
-                // with its Star button. It was the "GitHub" button.)
-                let star = secondary_button(ui, t, "Star on GitHub").on_hover_text(crate::i18n::tr("Opens RustCord's GitHub page, where you can star it."));
+                let star = secondary_button(ui, t, "Star on GitHub").on_hover_text(crate::i18n::tr("Opens AirCord's GitHub page, where you can star it."));
                 if star.clicked() {
                     ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::REPO_PAGE));
-                }
-                if !COMMUNITY_INVITE.is_empty() && primary_button(ui, t, "Join the RustCord community").clicked() {
-                    self.follow_invite(COMMUNITY_INVITE.to_string(), None);
                 }
             });
         });
         ui.add_space(16.0);
         ui.label(crate::i18n::tr("A native Discord client written in Rust with egui. No Electron, no web runtime."));
         ui.add_space(8.0);
-        ui.label(crate::i18n::tr("Rencord is RustCord's mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins."));
+        ui.label(crate::i18n::tr("Rencord is AirCord's mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins."));
         ui.add_space(12.0);
         ui.label(
             RichText::new(crate::i18n::tr("Unofficial and not endorsed by Discord. Third-party clients are against Discord's Terms of Service; use at your own risk.")).color(t.text_muted),
@@ -4286,35 +4760,36 @@ impl RustCord {
         let installed = self.updater.as_ref().is_some_and(|u| u.installs());
         if !installed {
             let why = if cfg!(windows) {
-                "This copy of RustCord wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub."
+                "This copy of AirCord wasn't installed with RustCordSetup, so it doesn't update itself. New versions are on GitHub."
             } else if cfg!(target_os = "macos") {
-                "This copy of RustCord doesn't update itself: it runs from the disk image, or from a folder it can't write to. Drag it into Applications to get updates. New versions are on GitHub."
+                "This copy of AirCord doesn't update itself: it runs from the disk image, or from a folder it can't write to. Drag it into Applications to get updates. New versions are on GitHub."
             } else {
-                "This copy of RustCord wasn't installed with install.sh from a release download, so it doesn't update itself. A package manager (the AUR, for one) updates the copies it installed. New versions are on GitHub."
+                "This copy of AirCord wasn't installed with install.sh from a release download, so it doesn't update itself. A package manager (the AUR, for one) updates the copies it installed. New versions are on GitHub."
             };
             note(ui, t, why);
         }
-        let Some(updater) = &mut self.updater else {
+        let open_releases = |ui: &mut Ui, t: &Theme| {
             if secondary_button(ui, t, "Open Releases").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::RELEASES_PAGE));
             }
+        };
+        let Some(updater) = &mut self.updater else {
+            open_releases(ui, t);
             return;
         };
         if installed {
-            let desc = "New versions are downloaded in the background and installed for the next time RustCord starts. RustCord looks for them on GitHub a minute after it starts and every 6 hours.";
+            let desc = "New versions are downloaded in the background and installed for the next time AirCord starts. AirCord looks for them on GitHub a minute after it starts and every 6 hours.";
             if let Some(on) = toggle_row(ui, t, "Update automatically", desc, updater.enabled()) {
                 updater.set_enabled(on);
             }
         } else {
             // Off unless switched on: until then this copy never contacts GitHub.
-            let desc = "RustCord looks on GitHub a minute after it starts and every 6 hours, and shows the green button at the top when a new version is out. Nothing is downloaded.";
+            let desc = "AirCord looks on GitHub a minute after it starts and every 6 hours, and shows the green button at the top when a new version is out. Nothing is downloaded.";
             if let Some(on) = toggle_row(ui, t, "Check for new versions", desc, updater.enabled()) {
                 updater.set_enabled(on);
             }
             if !updater.enabled() {
-                if secondary_button(ui, t, "Open Releases").clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::RELEASES_PAGE));
-                }
+                open_releases(ui, t);
                 return;
             }
         }
@@ -4339,6 +4814,7 @@ impl RustCord {
                 updater.check_now();
             }
         }
+        open_releases(ui, t);
     }
 }
 
@@ -4347,18 +4823,18 @@ fn update_status(status: &crate::updater::Status, automatic: bool) -> (String, S
     use crate::updater::Status;
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     match status {
-        Status::Idle if automatic => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
-        Status::Idle => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
+        Status::Idle if automatic => (concat!("AirCord ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
+        Status::Idle => (concat!("AirCord ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
         Status::Checking => ("Checking for updates\u{2026}".into(), String::new()),
         Status::UpToDate(at) => {
             let clock = crate::dates::format(at, crate::dates::Format::Time);
-            ("RustCord is up to date".into(), crate::i18n::trf("Checked at {clock}.", &[("clock", &clock)]))
+            ("AirCord is up to date".into(), crate::i18n::trf("Checked at {clock}.", &[("clock", &clock)]))
         }
-        Status::Downloading { version, done, total } => (crate::i18n::trf("Downloading RustCord {version}\u{2026}", &[("version", version)]), crate::i18n::trf("{done} of {total} MB", &[("done", &format!("{:.1}", mb(*done))), ("total", &format!("{:.1}", mb(*total)))])),
-        Status::Installing(version) => (crate::i18n::trf("Installing RustCord {version}\u{2026}", &[("version", version)]), String::new()),
-        Status::Ready(version) => (crate::i18n::trf("RustCord {version} is ready", &[("version", version)]), "It's installed and starts the next time RustCord does. Restart to use it now.".into()),
-        Status::Found(version) => (crate::i18n::trf("RustCord {version} is out", &[("version", version)]), super::updates::FOUND_BODY.into()),
-        Status::Available(version) => (crate::i18n::trf("RustCord {version} is out", &[("version", version)]), "Get it from the releases page.".into()),
+        Status::Downloading { version, done, total } => (crate::i18n::trf("Downloading AirCord {version}\u{2026}", &[("version", version)]), crate::i18n::trf("{done} of {total} MB", &[("done", &format!("{:.1}", mb(*done))), ("total", &format!("{:.1}", mb(*total)))])),
+        Status::Installing(version) => (crate::i18n::trf("Installing AirCord {version}\u{2026}", &[("version", version)]), String::new()),
+        Status::Ready(version) => (crate::i18n::trf("AirCord {version} is ready", &[("version", version)]), "It's installed and starts the next time AirCord does. Restart to use it now.".into()),
+        Status::Found(version) => (crate::i18n::trf("AirCord {version} is out", &[("version", version)]), "It\u{2019}s downloaded in the background and starts the next time AirCord does.".into()),
+        Status::Available(version) => (crate::i18n::trf("AirCord {version} is out", &[("version", version)]), "Get it from the releases page.".into()),
         Status::Failed(e) => ("Couldn't update".into(), format!("{e}.")),
     }
 }

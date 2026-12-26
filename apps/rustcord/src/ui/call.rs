@@ -926,8 +926,9 @@ impl RustCord {
         let (btn, gap, pad) = (40.0, 8.0, 4.0);
         let group1_w = btn + 20.0 + gap + btn + pad * 2.0;
         let group2_w = btn * 3.0 + gap * 2.0 + pad * 2.0;
+        let group_rec_w = btn * 2.0 + gap + pad * 2.0;
         let hang_w = 66.0;
-        let total = group1_w + 12.0 + group2_w + 12.0 + hang_w;
+        let total = group1_w + 12.0 + group2_w + 12.0 + group_rec_w + 12.0 + hang_w;
         let mut x = bar.center().x - total / 2.0;
         let group = |ui: &mut Ui, r: Rect| {
             ui.painter().rect_filled(r, 12.0, SECTION_BG);
@@ -1025,6 +1026,56 @@ impl RustCord {
             self.toggle_voice_menu(VoiceMenuKind::CallMore, more);
         }
         x = g2.right() + 12.0;
+
+        // Native Recorder + 30s Clip Buffer pill
+        let g_rec = Rect::from_min_size(pos2(x, cy - 25.0), vec2(group_rec_w, 50.0));
+        group(ui, g_rec);
+        let rec_status = voice::recorder::status();
+        let rec_btn = Rect::from_min_size(pos2(g_rec.left() + pad, cy - 20.0), vec2(btn, btn));
+        let rec_resp = ui.interact(rec_btn, egui::Id::new("call_record_btn"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let rec_bg = if rec_status.recording {
+            if rec_resp.hovered() {
+                crate::golive::LIVE_RED.lerp_to_gamma(Color32::BLACK, 0.15)
+            } else {
+                crate::golive::LIVE_RED
+            }
+        } else if rec_resp.hovered() {
+            overlay(0.16)
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter().rect_filled(rec_btn, 8.0, rec_bg);
+        if rec_status.recording {
+            ui.painter().rect_filled(Rect::from_center_size(rec_btn.center(), vec2(12.0, 12.0)), 2.5, Color32::WHITE);
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        } else {
+            ui.painter().circle_filled(rec_btn.center(), 7.0, crate::golive::LIVE_RED);
+        }
+        let rec_tip = if rec_status.recording {
+            format!("Recording {:02}:{:02} — Click to stop & save .m4a", rec_status.elapsed_secs / 60, rec_status.elapsed_secs % 60)
+        } else {
+            "Record Call & Stream Audio to ~/Movies/AirCord Clips (.m4a)".to_string()
+        };
+        if rec_resp.on_hover_text(rec_tip).clicked() {
+            self.toggle_call_recording();
+        }
+
+        let clip_btn = Rect::from_min_size(pos2(rec_btn.right() + gap, cy - 20.0), vec2(btn, btn));
+        let clip_resp = ui.interact(clip_btn, egui::Id::new("call_clip_btn"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        ui.painter().rect_filled(clip_btn, 8.0, if clip_resp.hovered() { overlay(0.16) } else { Color32::TRANSPARENT });
+        let has_clip = rec_status.clip_secs >= 0.5;
+        ui.painter().text(
+            clip_btn.center(),
+            Align2::CENTER_CENTER,
+            "30s",
+            FontId::monospace(12.5),
+            if has_clip { Color32::WHITE } else { t.text_muted },
+        );
+        let clip_tip = format!("Save last {:.0}s clip to ~/Movies/AirCord Clips (Cmd+Shift+S)", rec_status.clip_secs.min(30.0));
+        if clip_resp.on_hover_text(clip_tip).clicked() {
+            self.save_voice_clip();
+        }
+        x = g_rec.right() + 12.0;
 
         // Hang up: Disconnect, also while you watch a stream, as in Discord (Stop
         // Watching is in Share Your Screen's menu and in the stream's own).

@@ -206,7 +206,7 @@ fn permanent_failure(reason: &str) -> bool {
 /// A permanent failure, said the way a person reads it.
 fn explain_failure(reason: &str) -> String {
     if reason.contains("encryption was not negotiated") || reason.contains("encryption downgrade") {
-        crate::i18n::tr("this channel isn't running end-to-end encryption (someone in it, often a bot, doesn't support it). RustCord only joins encrypted calls.").into()
+        crate::i18n::tr("this channel isn't running end-to-end encryption (someone in it, often a bot, doesn't support it). AirCord only joins encrypted calls.").into()
     } else {
         reason.to_string()
     }
@@ -1474,7 +1474,50 @@ impl RustCord {
         }
     }
 
+    pub fn clips_dir() -> std::path::PathBuf {
+        if let Some(home) = std::env::var_os("HOME") {
+            return std::path::PathBuf::from(home).join("Movies").join("AirCord Clips");
+        }
+        crate::paths::config_dir()
+            .unwrap_or_else(|| std::path::PathBuf::from("."))
+            .join("clips")
+    }
+
+    fn current_call_label(&self) -> String {
+        self.voice
+            .as_ref()
+            .and_then(|v| self.store.channels.get(&v.channel))
+            .map(crate::store::Store::channel_label)
+            .unwrap_or_else(|| "call".to_string())
+    }
+
+    pub fn toggle_call_recording(&mut self) {
+        if voice::recorder::status().recording {
+            if voice::recorder::stop_recording() {
+                self.toast("Stopping recording & encoding .m4a…", false);
+            }
+        } else {
+            let label = self.current_call_label();
+            match voice::recorder::start_recording(Self::clips_dir(), &label) {
+                Ok(_) => self.toast("Recording call & stream audio…", false),
+                Err(e) => self.toast(e, true),
+            }
+        }
+    }
+
+    pub fn save_voice_clip(&mut self) {
+        let label = self.current_call_label();
+        match voice::recorder::save_clip(Self::clips_dir(), &label) {
+            Ok(secs) => self.toast(format!("Saving last {secs:.0}s clip to ~/Movies/AirCord Clips…"), false),
+            Err(e) => self.toast(e, true),
+        }
+    }
+
     pub fn leave_voice(&mut self) {
+        if voice::recorder::status().recording {
+            voice::recorder::stop_recording();
+        }
+        voice::recorder::clear_buffer();
         self.stage_ui_joining_none();
         // The Noise Suppression popout and its mic test go with the call
         // (you stay deafened if the test deafened you, as in Discord).
@@ -1696,6 +1739,18 @@ impl RustCord {
 
     /// Drives rejoins and the join timeout; cheap, runs every frame.
     pub fn voice_tick(&mut self) {
+        while let Some(res) = voice::recorder::take_notification() {
+            match res {
+                Ok(path) => {
+                    let name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("clip.m4a");
+                    self.toast(format!("Saved → ~/Movies/AirCord Clips/{name}"), false);
+                }
+                Err(e) => self.toast(format!("Recording error: {e}"), true),
+            }
+        }
         let now = Instant::now();
         // Send at the channel's bitrate, as Discord clients do; it can change mid-call.
         if let Some(v) = self.voice.as_ref() {
@@ -1961,11 +2016,11 @@ impl RustCord {
             ui.painter().text(pos2(row.left() + 6.0, row.center().y), Align2::LEFT_CENTER, format!("Connected for {time}"), FontId::monospace(12.0), t.text_muted);
             ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
-        // Discord's row of call buttons under it: camera, Share Your Screen and the
-        // Soundboard (Activities aren't in RustCord, so they aren't shown).
+        // Discord's row of call buttons under it: camera, Share Your Screen,
+        // Soundboard, and native Call/Stream Recorder.
         ui.add_space(7.0);
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-        let w = (row.width() - 16.0) / 3.0;
+        let w = (row.width() - 24.0) / 4.0;
         let cam = Rect::from_min_size(row.min, vec2(w, 32.0));
         let cr = ui.interact(cam, egui::Id::new("voice_panel_camera"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let cam_on = self.camera.on.is_some();
@@ -2013,6 +2068,46 @@ impl RustCord {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(crate::ui::soundboard::BUTTON_RECT), sb));
         if br.on_hover_text(crate::i18n::tr("Open Soundboard")).clicked() {
             self.toggle_soundboard(sb);
+        }
+        // Native Call & Go Live Audio Recorder (left-click: record/stop, right-click: save 30s clip)
+        let rec_status = voice::recorder::status();
+        let rec_rect = Rect::from_min_size(pos2(sb.right() + 8.0, row.top()), vec2(w, 32.0));
+        let rr = ui.interact(rec_rect, egui::Id::new("voice_panel_record"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let rec_bg = if rec_status.recording {
+            crate::golive::LIVE_RED
+        } else {
+            crate::ui::soundboard::button_fill(false, rr.hovered(), t)
+        };
+        ui.painter().rect_filled(rec_rect, 8.0, rec_bg);
+        ui.painter().rect_stroke(rec_rect, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 10)));
+        if rec_status.recording {
+            let mins = rec_status.elapsed_secs / 60;
+            let secs = rec_status.elapsed_secs % 60;
+            ui.painter().text(
+                rec_rect.center(),
+                Align2::CENTER_CENTER,
+                format!("{mins:02}:{secs:02}"),
+                FontId::monospace(11.0),
+                Color32::WHITE,
+            );
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+        } else {
+            ui.painter().circle_filled(
+                rec_rect.center(),
+                5.5,
+                if rr.hovered() { crate::golive::LIVE_RED } else { t.header_primary },
+            );
+        }
+        let rec_tip = if rec_status.recording {
+            "Recording call + stream — Click to stop & save .m4a (Right-click or Cmd+Shift+S for 30s clip)"
+        } else {
+            "Record call & stream audio (.m4a) — Right-click or Cmd+Shift+S to save last 30s clip"
+        };
+        let rr = rr.on_hover_text(rec_tip);
+        if rr.clicked() {
+            self.toggle_call_recording();
+        } else if rr.secondary_clicked() {
+            self.save_voice_clip();
         }
         if share_clicked {
             // Watching streams: Discord's menu with "Stop Watching — name" for each.

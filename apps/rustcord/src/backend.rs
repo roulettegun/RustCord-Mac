@@ -476,15 +476,18 @@ impl Emitter {
         let delay = match &e {
             Event::Gateway(GatewayEvent::Dispatch { name, .. }) => match name.as_str() {
                 "READY" | "READY_SUPPLEMENTAL" | "RESUMED" | "VOICE_CHANNEL_EFFECT_SEND" | "APPLICATION_COMMAND_AUTOCOMPLETE_RESPONSE" => Some(0),
+                // Interactive chat & voice events coalesce to 1 single 60 Hz frame (16 ms)
+                // so messages and calls feel instant without per-event redraw storms.
                 "MESSAGE_CREATE" | "MESSAGE_UPDATE" | "MESSAGE_DELETE" | "MESSAGE_DELETE_BULK" | "MESSAGE_ACK"
-                | "TYPING_START" | "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "CHANNEL_DELETE" | "CHANNEL_RECIPIENT_ADD" | "CHANNEL_RECIPIENT_REMOVE" | "THREAD_CREATE" | "THREAD_UPDATE" | "THREAD_DELETE" | "CHANNEL_PINS_UPDATE"
-                | "GUILD_CREATE" | "GUILD_DELETE" | "GUILD_MEMBERS_CHUNK" | "GUILD_MEMBER_LIST_UPDATE"
                 | "VOICE_STATE_UPDATE" | "VOICE_SERVER_UPDATE" | "CALL_CREATE" | "CALL_UPDATE" | "CALL_DELETE"
                 | "STREAM_CREATE" | "STREAM_SERVER_UPDATE" | "STREAM_UPDATE" | "STREAM_DELETE"
+                | "INTERACTION_FAILURE" => Some(16),
+                "TYPING_START" | "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "CHANNEL_DELETE" | "CHANNEL_RECIPIENT_ADD" | "CHANNEL_RECIPIENT_REMOVE" | "THREAD_CREATE" | "THREAD_UPDATE" | "THREAD_DELETE" | "CHANNEL_PINS_UPDATE"
+                | "GUILD_CREATE" | "GUILD_DELETE" | "GUILD_MEMBERS_CHUNK" | "GUILD_MEMBER_LIST_UPDATE"
                 | "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE"
-                | "RELATIONSHIP_REMOVE" | "INTERACTION_FAILURE" | "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE"
-                | "SAVED_MESSAGE_CREATE" | "SAVED_MESSAGE_DELETE" => Some(100),
-                n if n.starts_with("MESSAGE_REACTION") => Some(100),
+                | "RELATIONSHIP_REMOVE" | "MESSAGE_POLL_VOTE_ADD" | "MESSAGE_POLL_VOTE_REMOVE"
+                | "SAVED_MESSAGE_CREATE" | "SAVED_MESSAGE_DELETE" => Some(80),
+                n if n.starts_with("MESSAGE_REACTION") => Some(50),
                 // PRESENCE_UPDATE, GUILD_MEMBER_UPDATE, SESSIONS_REPLACE,
                 // settings, role and emoji changes…
                 _ => None,
@@ -774,7 +777,7 @@ async fn send_message(http: &Http, msg: OutgoingMessage, em: &Emitter) {
     // Once per message, and not for uploads, whose files would have to be sent again.
     match crate::captcha_view::Challenge::from_error(&error) {
         Some(challenge) if msg.captcha.is_none() && msg.uploads.is_empty() => em.emit(Event::SendCaptcha { msg: Box::new(msg), challenge }),
-        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: crate::i18n::tr("Discord wants a captcha for this message, and RustCord couldn't complete it. Try again, or send it once from Discord itself.").into() }),
+        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: crate::i18n::tr("Discord wants a captcha for this message, and AirCord couldn't complete it. Try again, or send it once from Discord itself.").into() }),
         None => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error }),
     }
 }
@@ -910,6 +913,10 @@ impl VoiceToggles {
 }
 
 async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
+    // Prime BoringSSL TLS contexts and OS DNS cache for gateway.discord.gg,
+    // discord.com, and cdn.discordapp.com in parallel with identity loading.
+    discord::gateway::warm_up();
+    discord::http::warm_up();
     load_client_identity();
     #[cfg(windows)]
     tokio::task::spawn_blocking(crate::login_view::remove_old_data);
@@ -2464,7 +2471,7 @@ async fn fetch_wallpaper(client: &reqwest::Client, url: &str, backdrop: rencord:
     };
     tokio::task::spawn_blocking(move || {
         crate::net_images::survive_panic("wallpaper", || {
-            let picture = crate::net_images::decode_limited(&bytes).map_err(|e| format!("not a picture RustCord can show ({e})"))?;
+            let picture = crate::net_images::decode_limited(&bytes).map_err(|e| format!("not a picture AirCord can show ({e})"))?;
             let (w, h) = WALLPAPER_MAX_SIZE;
             let picture = if picture.width() > w || picture.height() > h { picture.resize(w, h, image::imageops::FilterType::Triangle) } else { picture };
             // (The theme's blur, once here rather than on every frame.)

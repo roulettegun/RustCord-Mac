@@ -13,10 +13,10 @@ pub const GREEN: Color32 = Color32::from_rgb(0x3d, 0x9e, 0x60);
 /// for Discord.
 pub const READY: &str = "Update Ready!";
 pub const DOWNLOADING: &str = "Downloading Update";
-const FOUND_TITLE: &str = "Update to RustCord {version}?";
-pub const FOUND_BODY: &str = "It\u{2019}s downloaded in the background and starts the next time RustCord does.";
+const FOUND_TITLE: &str = "Update to AirCord {version}?";
+pub const FOUND_BODY: &str = "It\u{2019}s downloaded in the background and starts the next time AirCord does.";
 const LEAVE_TITLE: &str = "Briefly leave voice?";
-const LEAVE_BODY: &str = "Updating RustCord while in a voice channel will cause you to leave briefly. You\u{2019}re probably going to update anyway but, you know, just warning you.";
+const LEAVE_BODY: &str = "Updating AirCord while in a voice channel will cause you to leave briefly. You\u{2019}re probably going to update anyway but, you know, just warning you.";
 const LEAVE_CONFIRM: &str = "Update anyway!";
 
 impl RustCord {

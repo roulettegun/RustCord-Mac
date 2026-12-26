@@ -775,6 +775,11 @@ impl Fetcher {
 fn image_client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .http2_adaptive_window(true)
+        .connect_timeout(Duration::from_secs(10))
+        .pool_idle_timeout(Duration::from_secs(60))
         .timeout(Duration::from_secs(30))
         .pool_max_idle_per_host(MAX_CONCURRENT)
         // Only https addresses are fetched; a redirect can't lead to http.

@@ -28,31 +28,36 @@ jobs:
         run: cargo test -p voice screen --lib
 
       - name: Build release binary
-        run: cargo build --release -p rustcord
+        run: cargo build --release -p rustcord -p nowplaying-mac-helper
 
-      - name: Package and ad-hoc sign RustCord Mac.app
+      - name: Package and sign AirCord.app
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="0.4.53"; fi
-          mkdir -p "dist/RustCord Mac.app/Contents/MacOS" "dist/RustCord Mac.app/Contents/Resources"
-          cp target/release/rustcord "dist/RustCord Mac.app/Contents/MacOS/rustcord"
-          cp packaging/macos/Info.plist "dist/RustCord Mac.app/Contents/Info.plist"
-          sed -i '' "s/@VERSION@/${VERSION}/g" "dist/RustCord Mac.app/Contents/Info.plist"
-          if [ -f packaging/macos/RustCord.icns ]; then
-            cp packaging/macos/RustCord.icns "dist/RustCord Mac.app/Contents/Resources/RustCord.icns"
+          if [[ ! "$VERSION" =~ ^[0-9] ]]; then VERSION="0.5.0"; fi
+          mkdir -p "dist/AirCord.app/Contents/MacOS" "dist/AirCord.app/Contents/Frameworks" "dist/AirCord.app/Contents/Resources"
+          cp target/release/rustcord "dist/AirCord.app/Contents/MacOS/rustcord"
+          if [ -f target/release/libnowplaying_mac_helper.dylib ]; then
+            cp target/release/libnowplaying_mac_helper.dylib "dist/AirCord.app/Contents/Frameworks/libnowplaying_mac_helper.dylib"
+            codesign --force --sign - "dist/AirCord.app/Contents/Frameworks/libnowplaying_mac_helper.dylib"
           fi
-          codesign --force --deep --sign - "dist/RustCord Mac.app"
-          codesign --verify --deep --strict "dist/RustCord Mac.app"
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent "RustCord Mac.app" "RustCord-Mac-${VERSION}-arm64.zip")
-          shasum -a 256 "dist/RustCord-Mac-${VERSION}-arm64.zip" > "dist/RustCord-Mac-${VERSION}-arm64.zip.sha256"
+          cp packaging/macos/Info.plist "dist/AirCord.app/Contents/Info.plist"
+          sed -i '' "s/@VERSION@/${VERSION}/g" "dist/AirCord.app/Contents/Info.plist"
+          if [ -f packaging/macos/AirCord.icns ]; then
+            cp packaging/macos/AirCord.icns "dist/AirCord.app/Contents/Resources/AirCord.icns"
+          fi
+          cp LICENSE THIRD_PARTY_NOTICES.md "dist/AirCord.app/Contents/Resources/"
+          codesign --force --deep --sign - "dist/AirCord.app"
+          codesign --verify --deep --strict "dist/AirCord.app"
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent "AirCord.app" "AirCord-${VERSION}-arm64.zip")
+          shasum -a 256 "dist/AirCord-${VERSION}-arm64.zip" > "dist/AirCord-${VERSION}-arm64.zip.sha256"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RustCord-Mac-arm64
+          name: AirCord-arm64
           path: |
-            dist/RustCord-Mac-*.zip
-            dist/RustCord-Mac-*.zip.sha256
+            dist/AirCord-*.zip
+            dist/AirCord-*.zip.sha256
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -60,5 +65,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/RustCord-Mac-*.zip
-            dist/RustCord-Mac-*.zip.sha256
+            dist/AirCord-*.zip
+            dist/AirCord-*.zip.sha256

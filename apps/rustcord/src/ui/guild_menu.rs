@@ -68,6 +68,7 @@ pub enum GuildAct {
     PerServerProfile,
     CreateChannel,
     CreateCategory,
+    LocalRename,
     CreateEvent,
     ActiveThreads,
     AppDirectory,
@@ -429,7 +430,10 @@ impl RustCord {
         if !self.developer_mode() {
             return Vec::new();
         }
-        let mut copy = vec![item(Some(icon::ID), "Copy Server ID", GuildAct::CopyId)];
+        let mut copy = vec![
+            item(None, "Local Rename", GuildAct::LocalRename),
+            item(Some(icon::ID), "Copy Server ID", GuildAct::CopyId),
+        ];
         if guild.icon.is_some() {
             copy.push(item(Some(icon::LINK), "Copy Server Icon Image Link", GuildAct::CopyIconLink));
         }
@@ -557,6 +561,7 @@ impl RustCord {
             GuildAct::Leave => self.server_dialog = Some(crate::features::ServerDialog::LeaveServer { guild: g }),
             // (Copied without a toast, as on Discord; the same for the links.)
             GuildAct::CopyId => self.ctx.copy_text(g.to_string()),
+            GuildAct::LocalRename => self.open_guild_alias_dialog(g),
             GuildAct::CopyIconLink | GuildAct::CopyBannerLink => {
                 let Some(guild) = self.store.guilds.get(&g).map(|gs| &gs.guild) else { return };
                 // Discord web's links: WebP, animated ones flagged, 1024 px

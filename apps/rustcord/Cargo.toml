@@ -25,7 +25,7 @@ resvg = { version = "0.37", default-features = false, features = ["raster-images
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # Pasting pictures and files into the message box (egui only pastes text).
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
-env_logger = "0.11"
+env_logger = { version = "0.11", default-features = false, features = ["humantime"] }
 # READY snapshot cache (zlib) and memory-mapped system fonts.
 flate2 = "1"
 memmap2 = "0.9"

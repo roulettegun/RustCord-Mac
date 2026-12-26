@@ -1854,7 +1854,7 @@ impl RustCord {
                     });
                     if let Some(e) = &m.error {
                         let text = if m.fallback {
-                            crate::i18n::trf("Discord's member search didn't answer ({e}). Showing the members RustCord has seen here instead.", &[("e", e)])
+                            crate::i18n::trf("Discord's member search didn't answer ({e}). Showing the members AirCord has seen here instead.", &[("e", e)])
                         } else {
                             crate::i18n::trf("Couldn't load more members: {e}", &[("e", e)])
                         };

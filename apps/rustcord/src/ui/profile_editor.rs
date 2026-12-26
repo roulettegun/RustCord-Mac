@@ -175,6 +175,8 @@ pub struct ProfileEditor {
     drawn: u64,
     /// The open tile's popup: which, where, and the pass it opened in.
     picker: Option<(Tile, egui::Pos2, u64)>,
+    /// Deferred native file dialog opened outside the tooltip Area (avoids macOS modal conflict).
+    pending_pick: Option<Tile>,
     /// Which of [`BIO_PROMPTS`] the bio box shows.
     prompt: usize,
     /// The collectibles you own, read once per opening of Settings.
@@ -198,6 +200,7 @@ impl ProfileEditor {
     /// next time.
     pub fn closed(&mut self) {
         self.picker = None;
+        self.pending_pick = None;
         self.owned = None;
     }
 
@@ -454,22 +457,82 @@ fn product_thumbnail(product: &Value) -> Option<String> {
 
 /// Ask for an image file and keep it for the preview and the save.
 pub(super) fn pick_picture(ctx: &egui::Context) -> Option<Picture> {
-    let path = rfd::FileDialog::new().add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp"]).pick_file()?;
-    let bytes = std::fs::read(&path).ok()?;
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
-    let mime = match ext.as_str() {
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => "image/png",
+    match pick_picture_res(ctx) {
+        Ok(p) => p,
+        Err(e) => {
+            log::warn!("profile picture pick failed: {e}");
+            None
+        }
+    }
+}
+
+pub(super) fn pick_picture_res(ctx: &egui::Context) -> Result<Option<Picture>, String> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Image", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "heif", "tiff"])
+        .pick_file()
+    else {
+        return Ok(None);
     };
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("png").to_ascii_lowercase();
+    let animated = ext == "gif";
+    let (mut bytes, mut mime) = if cfg!(target_os = "macos") && matches!(ext.as_str(), "heic" | "heif" | "tiff" | "tif") {
+        let tmp = std::env::temp_dir().join(format!("rustcord-avatar-{}.png", std::process::id()));
+        let status = std::process::Command::new("/usr/bin/sips")
+            .args(["-s", "format", "png", "-Z", "1024"])
+            .arg(&path)
+            .args(["--out"])
+            .arg(&tmp)
+            .output()
+            .map_err(|e| format!("Couldn't convert image: {e}"))?;
+        if !status.status.success() {
+            return Err("Couldn't convert HEIC/TIFF image to PNG.".into());
+        }
+        let data = std::fs::read(&tmp).map_err(|e| format!("Couldn't read converted image: {e}"))?;
+        let _ = std::fs::remove_file(&tmp);
+        (data, "image/png")
+    } else {
+        let data = std::fs::read(&path).map_err(|e| format!("Couldn't read image file: {e}"))?;
+        let mime = match ext.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "bmp" => "image/bmp",
+            _ => "image/png",
+        };
+        (data, mime)
+    };
+
+    // Resize/re-encode oversized static images so Discord accepts them cleanly.
+    if !animated && (bytes.len() > 2 * 1024 * 1024 || mime == "image/bmp") {
+        if let Ok(img) = image::load_from_memory(&bytes) {
+            let resized = if img.width() > 1024 || img.height() > 1024 {
+                img.resize(1024, 1024, image::imageops::FilterType::Lanczos3)
+            } else {
+                img
+            };
+            let mut out = std::io::Cursor::new(Vec::new());
+            if resized.write_to(&mut out, image::ImageFormat::Png).is_ok() {
+                let png = out.into_inner();
+                if png.len() <= 6 * 1024 * 1024 {
+                    bytes = png;
+                    mime = "image/png";
+                } else {
+                    let mut jpg_out = std::io::Cursor::new(Vec::new());
+                    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg_out, 88);
+                    if enc.encode_image(&resized.to_rgb8()).is_ok() {
+                        bytes = jpg_out.into_inner();
+                        mime = "image/jpeg";
+                    }
+                }
+            }
+        }
+    }
+
     use base64::Engine;
     let data = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
-    // (A name of its own each time, as the image cache goes by name; none
-    // that ends in ".gif", which the animation player would take.)
     let uri = format!("bytes://profile-draft/{}", ctx.cumulative_pass_nr());
     ctx.include_bytes(uri.clone(), bytes);
-    Some(Picture { data: data.into(), uri, animated: ext == "gif" })
+    Ok(Some(Picture { data: data.into(), uri, animated }))
 }
 
 /// A tile's heading, with Discord's Nitro mark on the ones that need it.
@@ -916,7 +979,12 @@ impl RustCord {
             // main one for the name style, theme and banner.
             let needs_nitro = server || matches!(which, Tile::NameStyle | Tile::Theme | Tile::Banner);
             if needs_nitro && !self.full_nitro() {
-                self.toast(crate::i18n::tr("You need Nitro to change this."), true);
+                let msg = if server {
+                    "Per-server profiles need Nitro. Switch the dropdown above to Main Profile to change your avatar."
+                } else {
+                    "You need Nitro to change this."
+                };
+                self.toast(crate::i18n::tr(msg), true);
             } else {
                 self.profile_editor.picker = Some((which, at + vec2(0.0, 4.0), ui.ctx().cumulative_pass_nr()));
             }
@@ -952,6 +1020,28 @@ impl RustCord {
         if done || outside {
             self.profile_editor.picker = None;
         }
+        // Run native file dialog outside the tooltip Area to avoid macOS modal focus conflicts.
+        if let Some(target) = self.profile_editor.pending_pick.take() {
+            let avatar = target == Tile::Avatar;
+            match pick_picture_res(ctx) {
+                Ok(Some(p)) => {
+                    if p.animated && !self.full_nitro() {
+                        ctx.forget_image(&p.uri);
+                        self.toast("Animated GIF avatars need Nitro. Pick a PNG, JPG, or WebP image.", true);
+                    } else {
+                        self.profile_editor.pictures.push(p.uri.clone());
+                        let d = &mut self.profile_editor.draft;
+                        *if avatar { &mut d.avatar } else { &mut d.banner } = Some(Some(p));
+                        self.forget_unused_pictures();
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    log::warn!("profile picture pick failed: {e}");
+                    self.toast(&e, true);
+                }
+            }
+        }
     }
 
     /// "Change Avatar" and, when there's one, "Remove Avatar" (on a server,
@@ -978,22 +1068,14 @@ impl RustCord {
         if !change && !remove {
             return false;
         }
-        let new = if change {
-            let Some(p) = pick_picture(ui.ctx()) else { return true };
-            self.profile_editor.pictures.push(p.uri.clone());
-            Some(p)
-        } else {
-            None
-        };
-        // Moving pictures are a Nitro perk.
-        if new.as_ref().is_some_and(|p| p.animated) && !self.full_nitro() {
-            self.toast(crate::i18n::tr("You need Nitro to change this."), true);
-        } else {
-            // (Taking away a picture just chosen, with none saved, changes nothing.)
-            let value = if new.is_none() && !saved { None } else { Some(new) };
-            let d = &mut self.profile_editor.draft;
-            *if avatar { &mut d.avatar } else { &mut d.banner } = value;
+        if change {
+            self.profile_editor.pending_pick = Some(which);
+            return true;
         }
+        // (Taking away a picture just chosen, with none saved, changes nothing.)
+        let value = if !saved { None } else { Some(None) };
+        let d = &mut self.profile_editor.draft;
+        *if avatar { &mut d.avatar } else { &mut d.banner } = value;
         self.forget_unused_pictures();
         true
     }

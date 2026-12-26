@@ -48,6 +48,7 @@ mod mic;
 mod mic_sound;
 mod mixer;
 mod presentation;
+pub mod recorder;
 mod regions;
 mod screen;
 mod settings;

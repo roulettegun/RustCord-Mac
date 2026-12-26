@@ -370,7 +370,7 @@ pub fn tooltip_row(ui: &mut Ui, t: &Theme, b: &BadgeInfo) {
 
 /// RustCord's own badge, which isn't one of Discord's (theirs are small numbers).
 const RUSTCORD_BADGE: u32 = u32::MAX;
-const RUSTCORD_ICON_URI: &str = "bytes://rustcord-badge.png";
+const RUSTCORD_ICON_URI: &str = "bytes://aircord-badge.png";
 const RUSTCORD_ICON: &[u8] = include_bytes!("../../assets/icon-256.png");
 
 /// RustCord's own badge: the app's icon.
@@ -416,7 +416,7 @@ fn rustcord_badge(m: &crate::registry::Membership, now: u64) -> BadgeInfo {
     let since = crate::dates::local(m.joined as i64).map(|d| crate::dates::format(&d, crate::dates::Format::Date)).unwrap_or_default();
     BadgeInfo {
         id: RUSTCORD_BADGE,
-        name: "RustCord".into(),
+        name: "AirCord".into(),
         info_label: crate::i18n::trf("User since {since}", &[("since", &since)]),
         big_icon: Some(RUSTCORD_ICON_URI.into()),
         owned: true,
@@ -436,7 +436,7 @@ pub fn rustcord_tooltip_above(ui: &Ui, anchor: Rect, t: &Theme, m: &crate::regis
         tooltip(ui, t, &b);
         if m.online {
             ui.add_space(4.0);
-            line(ui, crate::i18n::tr("Using RustCord right now"), crate::style::medium(14.0), Color32::from_rgb(0x43, 0xa2, 0x5a), 18.0);
+            line(ui, crate::i18n::tr("Using AirCord right now"), crate::style::medium(14.0), Color32::from_rgb(0x43, 0xa2, 0x5a), 18.0);
         }
     });
 }

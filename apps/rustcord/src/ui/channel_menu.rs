@@ -33,6 +33,8 @@ pub enum ChannelAct {
     Invite,
     CopyLink,
     OpenChat,
+    OpenSplit,
+    LocalRename,
     /// Mute for this many seconds (-1: until unmuted).
     Mute(i64),
     Unmute,
@@ -204,7 +206,11 @@ impl RustCord {
         }
 
         let unfavorite = if favorite { vec![Row::Item { glyph: None, label: crate::i18n::tr("Remove from Favourites").into(), sub: None, act: ChannelAct::Unfavorite, danger: true, enabled: true }] } else { Vec::new() };
-        let copy = vec![item(Some(icon::ID), "Copy Channel ID", ChannelAct::CopyId)];
+        let copy = vec![
+            item(None, "Open in Split View", ChannelAct::OpenSplit),
+            item(None, "Local Rename", ChannelAct::LocalRename),
+            item(Some(icon::ID), "Copy Channel ID", ChannelAct::CopyId),
+        ];
 
         // Opened in the Favorites server: Discord's Favorites rows instead of
         // the server's (Go to Server, Move to… within Favorites, a nickname).
@@ -443,6 +449,8 @@ impl RustCord {
             }
             ChannelAct::Delete => self.server_dialog = Some(crate::features::ServerDialog::DeleteChannel { channel: ch, category }),
             ChannelAct::CopyId => self.ctx.copy_text(ch.to_string()),
+            ChannelAct::OpenSplit => self.open_split_channel(ch),
+            ChannelAct::LocalRename => self.open_channel_alias_dialog(ch),
             ChannelAct::Collapse => self.set_category_collapsed(ch, !self.collapsed.contains(&ch)),
             ChannelAct::CollapseAll => {
                 if let Some(guild) = guild {

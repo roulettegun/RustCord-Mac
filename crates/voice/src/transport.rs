@@ -1220,6 +1220,7 @@ pub(crate) async fn run(
                     0
                 };
                 let active = enabled && !control.muted && !control.deafened && latest.is_some();
+                let mut local_tap: Option<[f32; 960]> = None;
                 if active && !speaking_now {
                     json_send(&mut ws, speaking(true, ssrc)).await?;
                     speaking_now = true;
@@ -1230,11 +1231,14 @@ pub(crate) async fn run(
                 if enabled && (active || silence > 0) {
                     let data = match latest {
                         Some(frame) if active => {
-                            for (sample, pair) in frame.iter().zip(stereo.as_chunks_mut::<2>().0) {
+                            let mut tap = [0.0f32; 960];
+                            for (i, (sample, pair)) in frame.iter().zip(stereo.as_chunks_mut::<2>().0).enumerate() {
                                 let sample = if sample.is_finite() { sample.clamp(-1.0, 1.0) } else { 0.0 };
                                 pair[0] = sample;
                                 pair[1] = sample;
+                                tap[i] = sample;
                             }
+                            local_tap = Some(tap);
                             soft_clip.apply(&mut stereo);
                             let length = encoder.encode_float(&stereo, &mut encoded).map_err(|_| "Opus encoding failed")?;
                             dave.session.encrypt_opus(&encoded[..length]).map_err(|_| "DAVE audio encryption failed")?.into_owned()
@@ -1268,7 +1272,9 @@ pub(crate) async fn run(
                     // Watched Go Live audio joins the participants' voices, lower while
                     // one of them is heard talking ("Stream Attenuation").
                     let talking = mixer.heard_speaking(&control.user_volumes);
-                    if let Some(frame) = streams.mix(frame, true, stalled, talking) {
+                    let mixed = streams.mix(frame, true, stalled, talking);
+                    crate::recorder::feed(local_tap.as_ref(), mixed.as_ref());
+                    if let Some(frame) = mixed {
                         // A full playback queue drops this frame rather than stalling the clock.
                         let _ = playback.try_send(frame);
                     }

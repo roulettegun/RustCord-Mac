@@ -799,7 +799,7 @@ impl RustCord {
                     let methods: Vec<String> = mfa["methods"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str()).filter(|k| matches!(*k, "totp" | "password" | "backup")).map(String::from).collect();
                     let Some(kind) = methods.first().cloned() else {
                         self.moderation.dialog = None;
-                        self.toast(tr("Discord wants a security key or a texted code for this, which RustCord can't do: make this change on discord.com."), true);
+                        self.toast(tr("Discord wants a security key or a texted code for this, which AirCord can't do: make this change on discord.com."), true);
                         return;
                     };
                     let ticket = mfa["ticket"].as_str().unwrap_or_default().to_string();

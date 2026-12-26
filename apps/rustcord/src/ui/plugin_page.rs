@@ -58,7 +58,7 @@ struct Asked {
 impl RustCord {
     pub(super) fn plugins_tab(&mut self, ui: &mut Ui, t: &Theme) {
         heading(ui, t, "Rencord Plugins");
-        ui.label(RichText::new(tr("RustCord's built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name.")).color(t.text_muted));
+        ui.label(RichText::new(tr("AirCord's built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name.")).color(t.text_muted));
         ui.add_space(12.0);
         // (The plugins from files are counted on the front page: look for them.)
         if !self.rencord.external.scanned {
@@ -412,7 +412,7 @@ fn external_plugins(ui: &mut Ui, t: &Theme, plugins: &mut rencord::wasm::Externa
     // (A folder without both files isn't listed, so say what one holds.)
     note(ui, t, "A plugin is a folder with two files: manifest.json and plugin.wasm (a WebAssembly module).");
     if plugins.entries().is_empty() {
-        note(ui, t, "Put a plugin's folder in RustCord's plugins folder, then press Reload.");
+        note(ui, t, "Put a plugin's folder in AirCord's plugins folder, then press Reload.");
         return;
     }
     for index in 0..plugins.entries().len() {

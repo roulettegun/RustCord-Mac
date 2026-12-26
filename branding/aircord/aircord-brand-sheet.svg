@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1440" width="1440" height="1440">
+  <defs>
+    <linearGradient id="sq-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1B1E25"/>
+      <stop offset="100%" stop-color="#111317"/>
+    </linearGradient>
+    <g id="mascot-sky">
+      <path d="M 512 272 C 608 272, 684 322, 720 398 C 758 378, 800 374, 822 390 C 838 402, 834 432, 810 462 C 790 486, 766 502, 748 514 C 766 544, 774 584, 760 626 C 740 688, 678 724, 608 724 C 568 724, 540 712, 512 712 C 484 712, 456 724, 416 724 C 346 724, 284 688, 264 626 C 250 584, 258 544, 276 514 C 258 502, 234 486, 214 462 C 190 432, 186 402, 202 390 C 224 374, 266 378, 304 398 C 340 322, 416 272, 512 272 Z" fill="#2FA4FF"/>
+      <g transform="rotate(-5 416 514)">
+        <ellipse cx="416" cy="514" rx="54" ry="62" fill="#111317"/>
+        <ellipse cx="400" cy="498" rx="26" ry="33" fill="#FFFFFF"/>
+      </g>
+      <g transform="rotate(5 608 514)">
+        <ellipse cx="608" cy="514" rx="54" ry="62" fill="#111317"/>
+        <ellipse cx="592" cy="498" rx="26" ry="33" fill="#FFFFFF"/>
+      </g>
+      <path d="M 476 600 Q 512 644 548 600 Q 512 614 476 600 Z" fill="#111317"/>
+    </g>
+    <g id="mascot-ember">
+      <path d="M 512 272 C 608 272, 684 322, 720 398 C 758 378, 800 374, 822 390 C 838 402, 834 432, 810 462 C 790 486, 766 502, 748 514 C 766 544, 774 584, 760 626 C 740 688, 678 724, 608 724 C 568 724, 540 712, 512 712 C 484 712, 456 724, 416 724 C 346 724, 284 688, 264 626 C 250 584, 258 544, 276 514 C 258 502, 234 486, 214 462 C 190 432, 186 402, 202 390 C 224 374, 266 378, 304 398 C 340 322, 416 272, 512 272 Z" fill="#F04E23"/>
+      <g transform="rotate(-5 416 514)">
+        <ellipse cx="416" cy="514" rx="54" ry="62" fill="#111317"/>
+        <ellipse cx="400" cy="498" rx="26" ry="33" fill="#FFFFFF"/>
+      </g>
+      <g transform="rotate(5 608 514)">
+        <ellipse cx="608" cy="514" rx="54" ry="62" fill="#111317"/>
+        <ellipse cx="592" cy="498" rx="26" ry="33" fill="#FFFFFF"/>
+      </g>
+      <path d="M 476 600 Q 512 644 548 600 Q 512 614 476 600 Z" fill="#111317"/>
+    </g>
+    <g id="icon-sky">
+      <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#sq-bg)"/>
+      <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" ry="184.5" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="3"/>
+      <use href="#mascot-sky"/>
+    </g>
+    <g id="icon-ember">
+      <rect x="100" y="100" width="824" height="824" rx="186" ry="186" fill="url(#sq-bg)"/>
+      <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" ry="184.5" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="3"/>
+      <use href="#mascot-ember"/>
+    </g>
+  </defs>
+
+  <rect width="1440" height="1440" fill="#0D0F12"/>
+
+  <!-- Header -->
+  <text x="64" y="84" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, sans-serif" font-size="34" font-weight="600" letter-spacing="-0.025em" fill="#F2F4F8">AirCord Brand System</text>
+  <text x="64" y="118" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="16" fill="#8B929E">Original winged cloud-sprite mascot — expressive character from reference, zero copycat Clyde controller silhouette</text>
+
+  <!-- Row 1: Option A (Sky) & Option B (Ember) -->
+  <rect x="64" y="156" width="640" height="580" rx="16" fill="#13161B" stroke="rgba(255,255,255,0.07)"/>
+  <text x="96" y="200" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="16" font-weight="500" fill="#F2F4F8">Option A — AirCord Sky (Recommended)</text>
+  <text x="96" y="224" font-family="SF Mono, Menlo, monospace" font-size="12" fill="#7E8694">#2FA4FF on #14161A · Contrast 7.2:1 · Weightless Apple-native</text>
+  <g transform="translate(184, 248) scale(0.39)"><use href="#icon-sky"/></g>
+  <g transform="translate(108, 636)">
+    <g transform="scale(0.085) translate(-176, -252)"><use href="#mascot-sky"/></g>
+    <text x="72" y="34" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, sans-serif" font-size="32" font-weight="600" letter-spacing="-0.03em" fill="#F2F4F8">AirCord</text>
+  </g>
+  <g transform="translate(420, 622) scale(0.072)"><use href="#icon-sky"/></g>
+  <g transform="translate(500, 636) scale(0.048)"><use href="#icon-sky"/></g>
+  <g transform="translate(558, 646) scale(0.030)"><use href="#icon-sky"/></g>
+  <g transform="translate(598, 653) scale(0.018)"><use href="#icon-sky"/></g>
+
+  <rect x="736" y="156" width="640" height="580" rx="16" fill="#13161B" stroke="rgba(255,255,255,0.07)"/>
+  <text x="768" y="200" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="16" font-weight="500" fill="#F2F4F8">Option B — AirCord Ember (Reference Palette)</text>
+  <text x="768" y="224" font-family="SF Mono, Menlo, monospace" font-size="12" fill="#7E8694">#F04E23 on #14161A · Contrast 5.1:1 · High-energy warm accent</text>
+  <g transform="translate(856, 248) scale(0.39)"><use href="#icon-ember"/></g>
+  <g transform="translate(780, 636)">
+    <g transform="scale(0.085) translate(-176, -252)"><use href="#mascot-ember"/></g>
+    <text x="72" y="34" font-family="-apple-system, BlinkMacSystemFont, SF Pro Display, sans-serif" font-size="32" font-weight="600" letter-spacing="-0.03em" fill="#F2F4F8">AirCord</text>
+  </g>
+  <g transform="translate(1092, 622) scale(0.072)"><use href="#icon-ember"/></g>
+  <g transform="translate(1172, 636) scale(0.048)"><use href="#icon-ember"/></g>
+  <g transform="translate(1230, 646) scale(0.030)"><use href="#icon-ember"/></g>
+  <g transform="translate(1270, 653) scale(0.018)"><use href="#icon-ember"/></g>
+
+  <!-- Row 2: Light macOS Surface Test + Menu Bar Template -->
+  <rect x="64" y="768" width="640" height="304" rx="16" fill="#F2F4F8" stroke="rgba(0,0,0,0.08)"/>
+  <text x="96" y="810" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="15" font-weight="500" fill="#14161A">Light macOS Wallpaper &amp; Finder Test</text>
+  <g transform="translate(136, 840) scale(0.19)"><use href="#icon-sky"/></g>
+  <g transform="translate(416, 840) scale(0.19)"><use href="#icon-ember"/></g>
+
+  <rect x="736" y="768" width="640" height="304" rx="16" fill="#13161B" stroke="rgba(255,255,255,0.07)"/>
+  <text x="768" y="810" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="15" font-weight="500" fill="#F2F4F8">macOS Menu Bar 1-Bit Template</text>
+  <rect x="768" y="840" width="576" height="40" rx="8" fill="#1D2026" stroke="rgba(255,255,255,0.06)"/>
+  <text x="790" y="865" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="13.5" font-weight="600" fill="#E6EAF0">AirCord</text>
+  <text x="866" y="865" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="13.5" fill="#8B929E">File   Edit   View   Window</text>
+  <g transform="translate(1258, 850) scale(0.036) translate(-176, -252)">
+    <path fill="#FFFFFF" fill-rule="evenodd" d="M 512 272 C 608 272, 684 322, 720 398 C 758 378, 800 374, 822 390 C 838 402, 834 432, 810 462 C 790 486, 766 502, 748 514 C 766 544, 774 584, 760 626 C 740 688, 678 724, 608 724 C 568 724, 540 712, 512 712 C 484 712, 456 724, 416 724 C 346 724, 284 688, 264 626 C 250 584, 258 544, 276 514 C 258 502, 234 486, 214 462 C 190 432, 186 402, 202 390 C 224 374, 266 378, 304 398 C 340 322, 416 272, 512 272 Z M 416 456 A 52 58 0 1 0 416 572 A 52 58 0 1 0 416 456 Z M 608 456 A 52 58 0 1 0 608 572 A 52 58 0 1 0 608 456 Z M 476 602 Q 512 644 548 602 Q 512 616 476 602 Z"/>
+  </g>
+  <text x="1294" y="865" font-family="SF Mono, Menlo, monospace" font-size="12.5" fill="#E6EAF0">23:36</text>
+  <g transform="translate(996, 916) scale(0.18) translate(-176, -252)">
+    <path fill="#E6EAF0" fill-rule="evenodd" d="M 512 272 C 608 272, 684 322, 720 398 C 758 378, 800 374, 822 390 C 838 402, 834 432, 810 462 C 790 486, 766 502, 748 514 C 766 544, 774 584, 760 626 C 740 688, 678 724, 608 724 C 568 724, 540 712, 512 712 C 484 712, 456 724, 416 724 C 346 724, 284 688, 264 626 C 250 584, 258 544, 276 514 C 258 502, 234 486, 214 462 C 190 432, 186 402, 202 390 C 224 374, 266 378, 304 398 C 340 322, 416 272, 512 272 Z M 416 456 A 52 58 0 1 0 416 572 A 52 58 0 1 0 416 456 Z M 608 456 A 52 58 0 1 0 608 572 A 52 58 0 1 0 608 456 Z M 476 602 Q 512 644 548 602 Q 512 616 476 602 Z"/>
+  </g>
+
+  <!-- Row 3: Design Tokens & Craft Rationale -->
+  <rect x="64" y="1104" width="1312" height="272" rx="16" fill="#13161B" stroke="rgba(255,255,255,0.07)"/>
+  <text x="96" y="1150" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="16" font-weight="500" fill="#F2F4F8">UX &amp; Unslop Specification</text>
+  <text x="96" y="1188" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="14" fill="#B8C0CC">• Silhouette: Winged cloud-sprite (arched crown + swept side wings + buoyant base) — zero Discord Clyde controller geometry.</text>
+  <text x="96" y="1220" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="14" fill="#B8C0CC">• Reference warmth: Retains the expressive oval eyes, unified upper-left catchlights, and gentle crescent smile.</text>
+  <text x="96" y="1252" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="14" fill="#B8C0CC">• Unslop palette: Matte obsidian squircle (#1B1E25 → #111317 single-hue tone) + one flat brand accent, zero glow or hue gradient.</text>
+  <text x="96" y="1284" font-family="-apple-system, BlinkMacSystemFont, SF Pro Text, sans-serif" font-size="14" fill="#B8C0CC">• Accessibility &amp; macOS HIG: 824×824 safe-zone squircle (rx 186), WCAG AA+ contrast, crisp legibility down to 16 px Menu Bar.</text>
+  <text x="96" y="1328" font-family="SF Mono, Menlo, monospace" font-size="12.5" fill="#7E8694">Files: branding/aircord/aircord-icon-sky.svg · aircord-icon-ember.svg · aircord-mark.svg · aircord-menubar.svg</text>
+</svg>

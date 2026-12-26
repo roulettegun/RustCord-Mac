@@ -21,8 +21,9 @@ use crate::app::RustCord;
 use discord::model::{Id, Message};
 use eframe::egui::{self, Color32, FontId, Key, Pos2, Rect, Rounding, Stroke, Vec2};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::raw_window_handle::HasWindowHandle;
@@ -35,12 +36,23 @@ pub struct InspectedElement {
     pub rect: Rect,
 }
 
+#[derive(Clone, Debug)]
+struct LiveTextNode {
+    id: String,
+    original: String,
+    text: String,
+    rect: Rect,
+    color: String,
+}
+
 enum IpcCmd {
     Ready,
     Toggle,
     Close,
     TogglePick,
     ReloadTheme,
+    ResetAll,
+    ResizeDelta(f32),
     Send(String),
     Copy(String),
     EditMessage {
@@ -50,6 +62,15 @@ enum IpcCmd {
         timestamp: Option<String>,
     },
     DeleteMessage(u64),
+    EditUiText {
+        original: String,
+        text: String,
+    },
+    SetUiTextColor {
+        original: String,
+        hex: String,
+    },
+    HideUiText(String),
     SetThemeColor {
         var: String,
         hex: String,
@@ -64,14 +85,23 @@ struct DockedView {
     bounds: Option<[i32; 4]>,
 }
 
-#[derive(Default)]
 pub struct DevTools {
     pub open: bool,
     pub picking: bool,
+    pub dock_width: f32,
+    pub resizing: bool,
     pub hovered: Option<InspectedElement>,
     pub selected: Option<InspectedElement>,
-    /// Per-frame rendered bounding rects of visible message rows (filled only while picking).
+    /// Per-frame rendered bounding rects of visible message rows.
     msg_rects: RefCell<Vec<(Id, Rect)>>,
+    /// Per-frame rendered text nodes captured from all native egui layers.
+    live_texts: Vec<LiveTextNode>,
+    /// Universal live text overrides across the entire RustCord UI (original -> replacement).
+    text_overrides: HashMap<String, String>,
+    /// Universal live text color overrides across the entire RustCord UI (original -> color).
+    text_colors: HashMap<String, Color32>,
+    /// Universal hidden/deleted UI text nodes (original text).
+    hidden_texts: HashSet<String>,
     /// Local visual author overrides made via Inspect Element (per message ID).
     author_overrides: HashMap<Id, String>,
     /// Original untouched snapshots of locally edited/deleted messages, keyed by (channel_id, msg_id).
@@ -86,6 +116,33 @@ pub struct DevTools {
     last_json: String,
     log_tail: Vec<String>,
     last_log_read: Option<Instant>,
+}
+
+impl Default for DevTools {
+    fn default() -> Self {
+        Self {
+            open: false,
+            picking: false,
+            dock_width: 440.0,
+            resizing: false,
+            hovered: None,
+            selected: None,
+            msg_rects: RefCell::new(Vec::new()),
+            live_texts: Vec::new(),
+            text_overrides: HashMap::new(),
+            text_colors: HashMap::new(),
+            hidden_texts: HashSet::new(),
+            author_overrides: HashMap::new(),
+            message_backups: HashMap::new(),
+            theme_edited: false,
+            last_tab: None,
+            docked: None,
+            last_push: None,
+            last_json: String::new(),
+            log_tail: Vec::new(),
+            last_log_read: None,
+        }
+    }
 }
 
 impl DevTools {
@@ -144,6 +201,11 @@ impl DevTools {
                         "close" => Some(IpcCmd::Close),
                         "pick" => Some(IpcCmd::TogglePick),
                         "reload_theme" => Some(IpcCmd::ReloadTheme),
+                        "reset_all" => Some(IpcCmd::ResetAll),
+                        "resize_delta" => v
+                            .get("dx")
+                            .and_then(|x| x.as_f64())
+                            .map(|dx| IpcCmd::ResizeDelta(dx as f32)),
                         "send" => v
                             .get("text")
                             .and_then(|t| t.as_str())
@@ -153,6 +215,20 @@ impl DevTools {
                             .get("text")
                             .and_then(|t| t.as_str())
                             .map(|s| IpcCmd::Copy(s.to_string())),
+                        "edit_ui_text" => {
+                            let original = v.get("original").and_then(|x| x.as_str())?.to_string();
+                            let text = v.get("text").and_then(|x| x.as_str())?.to_string();
+                            Some(IpcCmd::EditUiText { original, text })
+                        }
+                        "set_ui_text_color" => {
+                            let original = v.get("original").and_then(|x| x.as_str())?.to_string();
+                            let hex = v.get("hex").and_then(|x| x.as_str())?.to_string();
+                            Some(IpcCmd::SetUiTextColor { original, hex })
+                        }
+                        "hide_ui_text" => v
+                            .get("original")
+                            .and_then(|x| x.as_str())
+                            .map(|s| IpcCmd::HideUiText(s.to_string())),
                         "edit_message" => {
                             let id = v
                                 .get("id")
@@ -265,12 +341,18 @@ fn parse_hex_color(s: &str) -> Option<Color32> {
     Some(Color32::from_rgb(r, g, b))
 }
 
-/// Restore all local Inspect Element message & theme edits back to their originals.
+/// Restore all local Inspect Element message, UI text, & theme edits back to their originals.
 fn restore_originals(app: &mut RustCord, ctx: &egui::Context) {
     let backups = std::mem::take(&mut app.devtools.message_backups);
     let had_backups = !backups.is_empty();
     let had_authors = !app.devtools.author_overrides.is_empty();
     app.devtools.author_overrides.clear();
+    let had_texts = !app.devtools.text_overrides.is_empty()
+        || !app.devtools.text_colors.is_empty()
+        || !app.devtools.hidden_texts.is_empty();
+    app.devtools.text_overrides.clear();
+    app.devtools.text_colors.clear();
+    app.devtools.hidden_texts.clear();
     let had_theme = std::mem::take(&mut app.devtools.theme_edited);
 
     for ((ch_id, msg_id), original) in backups {
@@ -287,7 +369,7 @@ fn restore_originals(app: &mut RustCord, ctx: &egui::Context) {
     if had_theme {
         app.restore_theme();
     }
-    if had_backups || had_authors || had_theme {
+    if had_backups || had_authors || had_texts || had_theme {
         app.devtools.last_push = None;
         app.devtools.last_json.clear();
         ctx.request_repaint();
@@ -355,6 +437,37 @@ pub fn show_dock(app: &mut RustCord, ctx: &egui::Context, frame: &eframe::Frame,
             IpcCmd::ReloadTheme => {
                 app.restore_theme();
                 dirty = true;
+            }
+            IpcCmd::ResetAll => {
+                restore_originals(app, ctx);
+                dirty = true;
+            }
+            IpcCmd::ResizeDelta(dx) => {
+                let max_w = (ctx.screen_rect().width() * 0.85).max(320.0);
+                app.devtools.dock_width = (app.devtools.dock_width - dx).clamp(280.0, max_w);
+                ctx.request_repaint();
+            }
+            IpcCmd::EditUiText { original, text } => {
+                app.devtools.hidden_texts.remove(&original);
+                if original == text {
+                    app.devtools.text_overrides.remove(&original);
+                } else {
+                    app.devtools.text_overrides.insert(original, text);
+                }
+                dirty = true;
+                ctx.request_repaint();
+            }
+            IpcCmd::SetUiTextColor { original, hex } => {
+                if let Some(color) = parse_hex_color(&hex) {
+                    app.devtools.text_colors.insert(original, color);
+                    dirty = true;
+                    ctx.request_repaint();
+                }
+            }
+            IpcCmd::HideUiText(original) => {
+                app.devtools.hidden_texts.insert(original);
+                dirty = true;
+                ctx.request_repaint();
             }
             IpcCmd::Send(text) => {
                 if let Some(ch) = app.current_channel {
@@ -439,31 +552,62 @@ pub fn show_dock(app: &mut RustCord, ctx: &egui::Context, frame: &eframe::Frame,
         app.devtools.last_json.clear();
     }
 
-    // Hide the child WebView whenever closed, minimized, or covered by full-window modals.
-    if !app.devtools.open || hidden || app.settings_open {
+    // Hide the child WebView whenever closed or minimized.
+    if !app.devtools.open || hidden {
+        app.devtools.resizing = false;
         app.devtools.hide_view();
         return;
     }
 
+    let screen = ctx.screen_rect();
+    let max_w = (screen.width() * 0.85).max(320.0);
+    if app.devtools.resizing {
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            app.devtools.resizing = false;
+        } else if let Some(pos) = ctx.input(|i| i.pointer.latest_pos()) {
+            app.devtools.dock_width = (screen.max.x - pos.x).clamp(280.0, max_w);
+            ctx.request_repaint();
+        }
+    }
+    app.devtools.dock_width = app.devtools.dock_width.clamp(280.0, max_w);
+
     let mut panel_rect = None;
     let panel_bg = Color32::from_rgb(32, 33, 36);
     let border = Color32::from_rgb(60, 64, 67);
+    let accent = Color32::from_rgb(138, 180, 248);
 
     egui::SidePanel::right("rustcord_mac_devtools_dock")
-        .resizable(true)
-        .default_width(430.0)
-        .min_width(320.0)
-        .max_width((ctx.screen_rect().width() * 0.6).max(360.0))
-        .frame(
-            egui::Frame::none()
-                .fill(panel_bg)
-                .stroke(Stroke::new(1.0_f32, border)),
-        )
+        .resizable(false)
+        .exact_width(app.devtools.dock_width)
+        .frame(egui::Frame::none().fill(panel_bg))
         .show(ctx, |ui| {
-            // Leave 3px on the left edge so the egui splitter handle stays grabbable.
             let full = ui.max_rect();
+            let handle_w = 8.0_f32;
+            let splitter_rect = Rect::from_min_max(
+                full.min,
+                Pos2::new((full.min.x + handle_w).min(full.max.x), full.max.y),
+            );
+            let resp = ui.interact(
+                splitter_rect,
+                egui::Id::new("rustcord_devtools_splitter"),
+                egui::Sense::click_and_drag(),
+            );
+            if resp.drag_started() || resp.is_pointer_button_down_on() {
+                app.devtools.resizing = true;
+            }
+            let active = resp.hovered() || app.devtools.resizing;
+            if active {
+                ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+            let line_color = if active { accent } else { border };
+            let line_w = if active { 2.0 } else { 1.0 };
+            ui.painter().vline(
+                full.min.x + 1.0,
+                full.min.y..=full.max.y,
+                Stroke::new(line_w, line_color),
+            );
             panel_rect = Some(Rect::from_min_max(
-                Pos2::new(full.min.x + 3.0, full.min.y),
+                Pos2::new(full.min.x + handle_w, full.min.y),
                 full.max,
             ));
         });
@@ -499,38 +643,273 @@ pub fn show_dock(app: &mut RustCord, ctx: &egui::Context, frame: &eframe::Frame,
     }
 }
 
-/// Draw Chromium's blue content highlight overlay directly over the REAL RustCord Mac UI
-/// on the left when Inspect Element Picker mode (`Cmd+Option+C` or cursor button) is active.
-/// Snaps tightly to individual rendered message rows!
+fn text_node_id(orig: &str) -> String {
+    // Stable compact FNV-1a hex ID so selecting a UI text node stays pinned across frames.
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in orig.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("ui-{h:016x}")
+}
+
+fn collect_shape_texts(
+    shape: &egui::Shape,
+    clip_rect: Rect,
+    dock_x: f32,
+    overrides: &HashMap<String, String>,
+    colors: &HashMap<String, Color32>,
+    hidden: &HashSet<String>,
+    out_nodes: &mut Vec<LiveTextNode>,
+    seen: &mut HashSet<String>,
+    pending_jobs: &mut HashMap<String, egui::text::LayoutJob>,
+) {
+    match shape {
+        egui::Shape::Text(ts) => {
+            let orig = ts.galley.text();
+            let trimmed = orig.trim();
+            if trimmed.is_empty() {
+                return;
+            }
+            let rect = ts.visual_bounding_rect().intersect(clip_rect);
+            if rect.width() <= 0.5 || rect.height() <= 0.5 || rect.min.x >= dock_x - 1.0 {
+                return;
+            }
+            let orig_str = orig.to_string();
+            let display_text = overrides
+                .get(&orig_str)
+                .cloned()
+                .unwrap_or_else(|| orig_str.clone());
+
+            if let Some(repl) = overrides.get(&orig_str) {
+                if !pending_jobs.contains_key(&orig_str) {
+                    let mut job = (*ts.galley.job).clone();
+                    let fmt = job
+                        .sections
+                        .first()
+                        .map(|s| s.format.clone())
+                        .unwrap_or_default();
+                    job.text = repl.clone();
+                    job.sections = vec![egui::text::LayoutSection {
+                        leading_space: 0.0,
+                        byte_range: 0..job.text.len(),
+                        format: fmt,
+                    }];
+                    pending_jobs.insert(orig_str.clone(), job);
+                }
+            }
+
+            if !hidden.contains(&orig_str) {
+                let col = colors
+                    .get(&orig_str)
+                    .copied()
+                    .or(ts.override_text_color)
+                    .or_else(|| {
+                        ts.galley
+                            .job
+                            .sections
+                            .first()
+                            .map(|s| s.format.color)
+                            .filter(|c| *c != Color32::PLACEHOLDER)
+                    })
+                    .unwrap_or(ts.fallback_color);
+
+                if seen.insert(orig_str.clone()) {
+                    out_nodes.push(LiveTextNode {
+                        id: text_node_id(&orig_str),
+                        original: orig_str,
+                        text: display_text,
+                        rect,
+                        color: hex(col),
+                    });
+                }
+            }
+        }
+        egui::Shape::Vec(shapes) => {
+            for s in shapes {
+                collect_shape_texts(
+                    s,
+                    clip_rect,
+                    dock_x,
+                    overrides,
+                    colors,
+                    hidden,
+                    out_nodes,
+                    seen,
+                    pending_jobs,
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+fn mutate_shape_texts(
+    shape: &mut egui::Shape,
+    galleys: &HashMap<String, Arc<egui::Galley>>,
+    colors: &HashMap<String, Color32>,
+    hidden: &HashSet<String>,
+) {
+    match shape {
+        egui::Shape::Text(ts) => {
+            let orig = ts.galley.text();
+            if hidden.contains(orig) {
+                *shape = egui::Shape::Noop;
+                return;
+            }
+            if let Some(col) = colors.get(orig) {
+                ts.override_text_color = Some(*col);
+            }
+            if let Some(new_galley) = galleys.get(orig) {
+                ts.galley = Arc::clone(new_galley);
+            }
+        }
+        egui::Shape::Vec(shapes) => {
+            for s in shapes {
+                mutate_shape_texts(s, galleys, colors, hidden);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Walk every painted native egui layer after `main_ui` / `login_ui` to:
+/// 1. Capture all rendered text nodes across the entire RustCord Mac interface.
+/// 2. Apply live text replacements, color overrides, and deletions cleanly without deadlocking egui's context lock.
+fn apply_and_collect_ui_texts(app: &mut RustCord, ctx: &egui::Context, dock_x: f32) {
+    let need_scan = app.devtools.open
+        || !app.devtools.text_overrides.is_empty()
+        || !app.devtools.text_colors.is_empty()
+        || !app.devtools.hidden_texts.is_empty();
+    if !need_scan {
+        return;
+    }
+
+    let dock_layer_id = egui::Id::new("rustcord_mac_devtools_dock");
+    let overlay_layer_id = egui::Id::new("rustcord_devtools_picker_overlay");
+    let mut layers: Vec<egui::LayerId> = ctx.memory(|m| m.layer_ids().collect());
+    layers.push(egui::LayerId::background());
+    layers.retain(|l| l.id != dock_layer_id && l.id != overlay_layer_id);
+
+    let mut nodes = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending_jobs: HashMap<String, egui::text::LayoutJob> = HashMap::new();
+
+    // Pass 1: read all shapes to capture live UI texts and build replacement LayoutJobs.
+    ctx.graphics(|g| {
+        for layer_id in &layers {
+            if let Some(list) = g.get(*layer_id) {
+                for clipped in list.all_entries() {
+                    collect_shape_texts(
+                        &clipped.shape,
+                        clipped.clip_rect,
+                        dock_x,
+                        &app.devtools.text_overrides,
+                        &app.devtools.text_colors,
+                        &app.devtools.hidden_texts,
+                        &mut nodes,
+                        &mut seen,
+                        &mut pending_jobs,
+                    );
+                }
+            }
+        }
+    });
+
+    // Between passes (outside graphics lock): lay out replaced galleys safely.
+    let galleys: HashMap<String, Arc<egui::Galley>> = if pending_jobs.is_empty() {
+        HashMap::new()
+    } else {
+        ctx.fonts(|f| {
+            pending_jobs
+                .into_iter()
+                .map(|(k, job)| (k, f.layout_job(job)))
+                .collect()
+        })
+    };
+
+    // Pass 2: apply live text replacements, colors, and deletions across all layers.
+    if !galleys.is_empty()
+        || !app.devtools.text_colors.is_empty()
+        || !app.devtools.hidden_texts.is_empty()
+    {
+        ctx.graphics_mut(|g| {
+            for layer_id in &layers {
+                if let Some(list) = g.get_mut(*layer_id) {
+                    let count = list.all_entries().len();
+                    for idx in 0..count {
+                        list.mutate_shape(egui::layers::ShapeIdx(idx), |clipped| {
+                            mutate_shape_texts(
+                                &mut clipped.shape,
+                                &galleys,
+                                &app.devtools.text_colors,
+                                &app.devtools.hidden_texts,
+                            );
+                        });
+                    }
+                }
+            }
+        });
+    }
+
+    app.devtools.live_texts = nodes;
+}
+
+/// Apply live universal UI text overrides & draw Chromium's blue content highlight
+/// overlay directly over the REAL RustCord Mac UI when Picker mode (`Cmd+Option+C`) is active.
 pub fn show_overlay(app: &mut RustCord, ctx: &egui::Context) {
+    let screen = ctx.screen_rect();
+    let dock_x = if app.devtools.open {
+        app.devtools
+            .docked
+            .as_ref()
+            .and_then(|d| d.bounds)
+            .map(|b| b[0] as f32 / ctx.pixels_per_point())
+            .unwrap_or(screen.max.x - app.devtools.dock_width)
+    } else {
+        screen.max.x
+    };
+
+    apply_and_collect_ui_texts(app, ctx, dock_x);
+
     if !app.devtools.open || !app.devtools.picking {
         return;
     }
     let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
         return;
     };
-    let screen = ctx.screen_rect();
-    let dock_x = app
-        .devtools
-        .docked
-        .as_ref()
-        .and_then(|d| d.bounds)
-        .map(|b| b[0] as f32 / ctx.pixels_per_point())
-        .unwrap_or(screen.max.x);
     if pos.x >= dock_x - 2.0 {
         return;
     }
 
-    // First check exact per-message hitboxes recorded during `message_row`!
-    let msg_hit = app
+    // 1. Snap tightly to ANY rendered text element anywhere in RustCord Mac (smallest rect wins).
+    let text_hit = app
+        .devtools
+        .live_texts
+        .iter()
+        .filter(|n| n.rect.expand(2.0).contains(pos))
+        .min_by(|a, b| {
+            let aa = a.rect.width() * a.rect.height();
+            let ba = b.rect.width() * b.rect.height();
+            aa.partial_cmp(&ba).unwrap_or(std::cmp::Ordering::Equal)
+        });
+
+    // 2. Fallback to per-message row hitboxes, then layout regions.
+    let info = if let Some(node) = text_hit {
+        let preview: String = node.text.chars().take(28).collect();
+        InspectedElement {
+            node_id: node.id.clone(),
+            label: format!("span.ui-text \"{}\"", preview.replace('\n', " ")),
+            rect: node.rect.expand(2.0),
+        }
+    } else if let Some((mid, mrect)) = app
         .devtools
         .msg_rects
         .borrow()
         .iter()
         .find(|(_, r)| r.contains(pos))
-        .copied();
-
-    let info = if let Some((mid, mrect)) = msg_hit {
+        .copied()
+    {
         InspectedElement {
             node_id: format!("m-{mid}"),
             label: format!("li#chat-messages-{mid}.messageListItem"),
@@ -754,9 +1133,31 @@ fn build_state_json(app: &RustCord, ctx: &egui::Context) -> String {
         })
     });
 
+    let ui_texts: Vec<serde_json::Value> = app
+        .devtools
+        .live_texts
+        .iter()
+        .take(250)
+        .map(|n| {
+            serde_json::json!({
+                "id": n.id,
+                "original": n.original,
+                "text": n.text,
+                "color": n.color,
+                "edited": app.devtools.text_overrides.contains_key(&n.original)
+                    || app.devtools.text_colors.contains_key(&n.original),
+                "x": n.rect.min.x.round() as i32,
+                "y": n.rect.min.y.round() as i32,
+                "w": n.rect.width().round() as i32,
+                "h": n.rect.height().round() as i32,
+            })
+        })
+        .collect();
+
     serde_json::json!({
         "picking": app.devtools.picking,
         "selected": selected,
+        "ui_texts": ui_texts,
         "viewport": {
             "w": screen.width().round() as i32,
             "h": screen.height().round() as i32,
@@ -823,7 +1224,12 @@ html, body {
   font: 12px/1.4 var(--sans);
   overflow: hidden; user-select: none;
 }
-.root { display: flex; flex-direction: column; height: 100vh; }
+.root { display: flex; flex-direction: column; height: 100vh; position: relative; }
+#resize-grip {
+  position: fixed; left: 0; top: 0; bottom: 0; width: 6px;
+  cursor: ew-resize; z-index: 9999; background: transparent;
+}
+#resize-grip:hover, #resize-grip.dragging { background: rgba(138,180,248,0.28); }
 
 /* Chromium DevTools top tab bar */
 .bar {
@@ -1023,9 +1429,10 @@ html, body {
 </style>
 </head>
 <body>
+<div id="resize-grip" title="Drag to resize Inspect Element"></div>
 <div class="root">
   <div class="bar">
-    <button id="btn-pick" class="icon-btn" title="Select an element or message in RustCord Mac (Cmd+Option+C)">
+    <button id="btn-pick" class="icon-btn" title="Select an element or message in AirCord (Cmd+Option+C)">
       <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
         <path d="M2.5 7V3.5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1V7"/>
         <path d="M6.5 13.5h-3a1 1 0 0 1-1-1v-2"/>
@@ -1051,8 +1458,9 @@ html, body {
     <div class="el-actions">
       <button id="btn-edit-html" class="toolbar-btn" disabled>Edit as HTML</button>
       <button id="btn-del-node" class="toolbar-btn danger" disabled>Delete</button>
-      <button id="btn-copy-id" class="toolbar-btn" disabled>Copy ID</button>
-      <span class="hint">Double-click text to edit live</span>
+      <button id="btn-copy-id" class="toolbar-btn" disabled>Copy</button>
+      <button id="btn-reset-all" class="toolbar-btn" title="Restore all edited UI texts, messages &amp; theme">Reset All</button>
+      <input id="dom-filter" class="filter-in" style="max-width:140px;margin-left:auto;" placeholder="Filter UI text..." />
     </div>
     <div id="dom-tree" class="dom-tree"></div>
     <div id="html-editor-wrap" class="html-editor-wrap">
@@ -1086,7 +1494,7 @@ html, body {
     <div id="console-out" class="console-out"></div>
     <div class="console-prompt">
       <span>&gt;</span>
-      <input id="repl" placeholder="RustCord.editMessage(id, 'text') | RustCord.setStyle('--bg-primary', '#0d1117')" autocomplete="off" />
+      <input id="repl" placeholder="AirCord.editMessage(id, 'text') | AirCord.setStyle('--bg-primary', '#0d1117')" autocomplete="off" />
     </div>
   </div>
 
@@ -1121,6 +1529,36 @@ html, body {
 <script>
 const post = (obj) => window.ipc && window.ipc.postMessage(JSON.stringify(obj));
 
+// Left-edge drag-resize grip inside WebView (seamless backup to egui's 8px splitter)
+(() => {
+  const grip = document.getElementById('resize-grip');
+  let dragging = false;
+  let lastX = 0;
+  grip.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    lastX = e.screenX;
+    grip.classList.add('dragging');
+    grip.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  grip.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.screenX - lastX;
+    if (dx !== 0) {
+      lastX = e.screenX;
+      post({ cmd: 'resize_delta', dx });
+    }
+  });
+  const stop = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    grip.classList.remove('dragging');
+    try { grip.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  grip.addEventListener('pointerup', stop);
+  grip.addEventListener('pointercancel', stop);
+})();
+
 window.addEventListener('keydown', (e) => {
   if (e.metaKey && e.altKey && e.key.toLowerCase() === 'i') {
     e.preventDefault(); post({ cmd: 'toggle' });
@@ -1133,6 +1571,12 @@ window.addEventListener('keydown', (e) => {
     if (mid) {
       e.preventDefault();
       post({ cmd: 'delete_message', id: mid });
+      return;
+    }
+    const ut = selectedUiText();
+    if (ut) {
+      e.preventDefault();
+      post({ cmd: 'hide_ui_text', original: ut.original });
     }
   }
 });
@@ -1143,6 +1587,8 @@ document.getElementById('btn-pick').onclick = () => post({ cmd: 'pick' });
 document.getElementById('btn-close').onclick = () => post({ cmd: 'close' });
 document.getElementById('btn-reload-theme').onclick = () => post({ cmd: 'reload_theme' });
 document.getElementById('btn-reset-styles').onclick = () => post({ cmd: 'reload_theme' });
+document.getElementById('btn-reset-all').onclick = () => post({ cmd: 'reset_all' });
+document.getElementById('dom-filter').oninput = () => renderTree();
 
 document.querySelectorAll('.tab').forEach((btn) => {
   btn.onclick = () => {
@@ -1163,9 +1609,9 @@ document.querySelectorAll('.subtab').forEach((btn) => {
 });
 
 let STATE = null;
-let SELECTED_ID = 'messages';
+let SELECTED_ID = 'ui-texts';
 let INLINE_EDITING = false;
-const EXPANDED = new Set(['app-mount', 'messages']);
+const EXPANDED = new Set(['app-mount', 'ui-texts', 'messages']);
 const EVAL_LINES = [];
 
 function selectedMessageId() {
@@ -1174,16 +1620,38 @@ function selectedMessageId() {
   return null;
 }
 
+function selectedUiText() {
+  if (!STATE || !STATE.ui_texts || !SELECTED_ID || !SELECTED_ID.startsWith('ui-')) return null;
+  return STATE.ui_texts.find((t) => t.id === SELECTED_ID) || null;
+}
+
 function findMessage(id) {
   if (!STATE || !STATE.messages) return null;
   return STATE.messages.find((m) => m.id === String(id)) || null;
 }
 
-window.RustCord = {
+window.AirCord = window.RustCord = {
   get state() { return STATE; },
   get guild() { return STATE && STATE.guild; },
   get channel() { return STATE && STATE.channel; },
   get messages() { return (STATE && STATE.messages) || []; },
+  get uiTexts() { return (STATE && STATE.ui_texts) || []; },
+  editText(original, text) {
+    post({ cmd: 'edit_ui_text', original: String(original), text: String(text) });
+    return `updated UI text "${original}" -> "${text}"`;
+  },
+  setTextColor(original, hex) {
+    post({ cmd: 'set_ui_text_color', original: String(original), hex: String(hex) });
+    return `colored "${original}" = ${hex}`;
+  },
+  hideText(original) {
+    post({ cmd: 'hide_ui_text', original: String(original) });
+    return `hidden "${original}"`;
+  },
+  resetAll() {
+    post({ cmd: 'reset_all' });
+    return 'all edits restored';
+  },
   editMessage(id, content) {
     post({ cmd: 'edit_message', id: String(id), content: String(content) });
     return `updated message ${id}`;
@@ -1209,67 +1677,93 @@ const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').re
 
 function updateActionBar() {
   const mid = selectedMessageId();
-  document.getElementById('btn-edit-html').disabled = !mid;
-  document.getElementById('btn-del-node').disabled = !mid;
-  document.getElementById('btn-copy-id').disabled = !mid;
+  const ut = selectedUiText();
+  const canAct = !!(mid || ut);
+  document.getElementById('btn-edit-html').disabled = !canAct;
+  document.getElementById('btn-del-node').disabled = !canAct;
+  document.getElementById('btn-copy-id').disabled = !canAct;
 }
 
 document.getElementById('btn-del-node').onclick = () => {
   const mid = selectedMessageId();
-  if (mid) post({ cmd: 'delete_message', id: mid });
+  if (mid) { post({ cmd: 'delete_message', id: mid }); return; }
+  const ut = selectedUiText();
+  if (ut) post({ cmd: 'hide_ui_text', original: ut.original });
 };
 document.getElementById('btn-copy-id').onclick = () => {
   const mid = selectedMessageId();
-  if (mid) post({ cmd: 'copy', text: mid });
+  if (mid) { post({ cmd: 'copy', text: mid }); return; }
+  const ut = selectedUiText();
+  if (ut) post({ cmd: 'copy', text: ut.text });
 };
 
-// Edit as HTML: transcribes the selected native Rust Message to/from Discord HTML
+// Edit as HTML: transcribes the selected native Rust Message OR any UI text node to/from HTML
 const htmlWrap = document.getElementById('html-editor-wrap');
 const htmlArea = document.getElementById('html-editor');
-let editingHtmlMsgId = null;
+let editingHtmlTarget = null;
 
 document.getElementById('btn-edit-html').onclick = () => {
   const mid = selectedMessageId();
   const m = findMessage(mid);
-  if (!m) return;
-  editingHtmlMsgId = m.id;
-  htmlArea.value = `<li id="chat-messages-${m.id}" class="messageListItem">\n  <span class="username">${esc(m.author)}</span>\n  <time datetime="${esc(m.timestamp)}">${esc(m.timestamp)}</time>\n  <div id="message-content-${m.id}" class="markup">${esc(m.content)}</div>\n</li>`;
-  htmlWrap.classList.add('open');
-  htmlArea.focus();
+  if (m) {
+    editingHtmlTarget = { kind: 'msg', id: m.id };
+    htmlArea.value = `<li id="chat-messages-${m.id}" class="messageListItem">\n  <span class="username">${esc(m.author)}</span>\n  <time datetime="${esc(m.timestamp)}">${esc(m.timestamp)}</time>\n  <div id="message-content-${m.id}" class="markup">${esc(m.content)}</div>\n</li>`;
+    htmlWrap.classList.add('open');
+    htmlArea.focus();
+    return;
+  }
+  const ut = selectedUiText();
+  if (ut) {
+    editingHtmlTarget = { kind: 'ui', original: ut.original };
+    htmlArea.value = `<span class="ui-text" style="color: ${esc(ut.color)}">${esc(ut.text)}</span>`;
+    htmlWrap.classList.add('open');
+    htmlArea.focus();
+  }
 };
 
 function applyHtmlEdit() {
-  if (!editingHtmlMsgId) return;
+  if (!editingHtmlTarget) return;
   const tpl = document.createElement('template');
   tpl.innerHTML = htmlArea.value.trim();
   const root = tpl.content;
-  const authorEl = root.querySelector('.username');
-  const timeEl = root.querySelector('time');
-  const contentEl = root.querySelector('.markup');
-  post({
-    cmd: 'edit_message',
-    id: editingHtmlMsgId,
-    author: authorEl ? authorEl.textContent : undefined,
-    timestamp: timeEl ? timeEl.textContent : undefined,
-    content: contentEl ? contentEl.textContent : undefined,
-  });
+  if (editingHtmlTarget.kind === 'msg') {
+    const authorEl = root.querySelector('.username');
+    const timeEl = root.querySelector('time');
+    const contentEl = root.querySelector('.markup');
+    post({
+      cmd: 'edit_message',
+      id: editingHtmlTarget.id,
+      author: authorEl ? authorEl.textContent : undefined,
+      timestamp: timeEl ? timeEl.textContent : undefined,
+      content: contentEl ? contentEl.textContent : undefined,
+    });
+  } else if (editingHtmlTarget.kind === 'ui') {
+    const el = root.firstElementChild;
+    const text = el ? el.textContent : htmlArea.value;
+    post({ cmd: 'edit_ui_text', original: editingHtmlTarget.original, text });
+    if (el && el.style && el.style.color) {
+      const m = el.getAttribute('style') && el.getAttribute('style').match(/#[0-9a-fA-F]{6}/);
+      if (m) post({ cmd: 'set_ui_text_color', original: editingHtmlTarget.original, hex: m[0] });
+    }
+  }
   htmlWrap.classList.remove('open');
-  editingHtmlMsgId = null;
+  editingHtmlTarget = null;
 }
 document.getElementById('btn-html-apply').onclick = applyHtmlEdit;
 document.getElementById('btn-html-cancel').onclick = () => {
   htmlWrap.classList.remove('open');
-  editingHtmlMsgId = null;
+  editingHtmlTarget = null;
 };
 htmlArea.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); applyHtmlEdit(); }
-  if (e.key === 'Escape') { htmlWrap.classList.remove('open'); editingHtmlMsgId = null; }
+  if (e.key === 'Escape') { htmlWrap.classList.remove('open'); editingHtmlTarget = null; }
 });
 
 function renderTree(scrollToSelected = false) {
   if (!STATE || INLINE_EDITING) return;
   const el = document.getElementById('dom-tree');
   const prevScroll = el.scrollTop;
+  const filter = (document.getElementById('dom-filter').value || '').trim().toLowerCase();
   const rows = [];
 
   const push = (id, depth, tag, attrs, text, hasKids, editField) => {
@@ -1279,7 +1773,12 @@ function renderTree(scrollToSelected = false) {
     const attrHtml = Object.entries(attrs || {})
       .map(([k,v]) => ` <span class="t-attr">${esc(k)}</span>=<span class="t-val">"${esc(v)}"</span>`)
       .join('');
-    const editAttr = editField ? ` class="t-txt editable" data-edit-msg="${esc(editField.msgId)}" data-edit-field="${esc(editField.field)}" title="Double-click to edit in RustCord Mac"` : ' class="t-txt"';
+    let editAttr = ' class="t-txt"';
+    if (editField && editField.kind === 'msg') {
+      editAttr = ` class="t-txt editable" data-edit-kind="msg" data-edit-msg="${esc(editField.msgId)}" data-edit-field="${esc(editField.field)}" title="Double-click to edit in AirCord"`;
+    } else if (editField && editField.kind === 'ui') {
+      editAttr = ` class="t-txt editable" data-edit-kind="ui" data-edit-orig="${esc(editField.original)}" data-edit-val="${esc(text)}" title="Double-click to edit this live AirCord UI text"`;
+    }
     const txtHtml = (text !== null && text !== undefined && (text !== '' || editField))
       ? `<span${editAttr}>${esc(text)}</span>`
       : '';
@@ -1293,19 +1792,31 @@ function renderTree(scrollToSelected = false) {
 
   push('app-mount', 0, 'div', { id: 'app-mount', 'data-theme': STATE.theme_base || 'dark' }, '', true);
   if (EXPANDED.has('app-mount')) {
-    push('titlebar', 1, 'header', { class: 'titlebar' }, 'RustCord Mac', false);
+    const allUi = STATE.ui_texts || [];
+    const filteredUi = filter
+      ? allUi.filter((t) => t.text.toLowerCase().includes(filter) || t.original.toLowerCase().includes(filter))
+      : allUi;
+    push('ui-texts', 1, 'section', { class: 'rust-ui-texts', 'data-visible': filteredUi.length }, '', filteredUi.length > 0);
+    if (EXPANDED.has('ui-texts') || filter) {
+      for (const t of filteredUi) {
+        const attrs = { class: t.edited ? 'ui-text edited' : 'ui-text' };
+        push(t.id, 2, 'span', attrs, t.text, false, { kind: 'ui', original: t.original });
+      }
+    }
+
+    push('titlebar', 1, 'header', { class: 'titlebar' }, 'AirCord', false, { kind: 'ui', original: 'AirCord' });
 
     push('guilds', 1, 'nav', { class: 'guilds', 'data-count': STATE.guilds.length }, '', STATE.guilds.length > 0);
     if (EXPANDED.has('guilds')) {
       for (const g of STATE.guilds) {
-        push('g-' + g.id, 2, 'div', { class: g.active ? 'guild selected' : 'guild', 'data-id': g.id }, g.name, false);
+        push('g-' + g.id, 2, 'div', { class: g.active ? 'guild selected' : 'guild', 'data-id': g.id }, g.name, false, { kind: 'ui', original: g.name });
       }
     }
 
     push('channels', 1, 'aside', { class: 'channels', 'data-count': STATE.channels.length }, '', STATE.channels.length > 0);
     if (EXPANDED.has('channels')) {
       for (const c of STATE.channels) {
-        push('c-' + c.id, 2, 'div', { class: c.active ? 'channel selected' : 'channel', 'data-id': c.id }, '#' + c.name, false);
+        push('c-' + c.id, 2, 'div', { class: c.active ? 'channel selected' : 'channel', 'data-id': c.id }, '#' + c.name, false, { kind: 'ui', original: c.name });
       }
     }
 
@@ -1318,9 +1829,9 @@ function renderTree(scrollToSelected = false) {
         const mid = 'm-' + m.id;
         push(mid, 2, 'li', { id: 'chat-messages-' + m.id, class: 'messageListItem' }, '', true);
         if (EXPANDED.has(mid)) {
-          push(mid + ':author', 3, 'span', { class: 'username', 'data-author-id': m.author_id }, m.author, false, { msgId: m.id, field: 'author' });
-          push(mid + ':time', 3, 'time', { datetime: m.timestamp }, m.timestamp, false, { msgId: m.id, field: 'timestamp' });
-          push(mid + ':content', 3, 'div', { id: 'message-content-' + m.id, class: 'markup' }, m.content, false, { msgId: m.id, field: 'content' });
+          push(mid + ':author', 3, 'span', { class: 'username', 'data-author-id': m.author_id }, m.author, false, { kind: 'msg', msgId: m.id, field: 'author' });
+          push(mid + ':time', 3, 'time', { datetime: m.timestamp }, m.timestamp, false, { kind: 'msg', msgId: m.id, field: 'timestamp' });
+          push(mid + ':content', 3, 'div', { id: 'message-content-' + m.id, class: 'markup' }, m.content, false, { kind: 'msg', msgId: m.id, field: 'content' });
         }
       }
     }
@@ -1354,19 +1865,24 @@ function renderTree(scrollToSelected = false) {
     };
   });
 
-  // Double-click any transcribed Rust message content/username/timestamp to edit live!
+  // Double-click ANY transcribed Rust UI text or message field to edit live!
   el.querySelectorAll('.t-txt.editable').forEach((span) => {
     span.ondblclick = (e) => {
       e.stopPropagation();
-      const msgId = span.dataset.editMsg;
-      const field = span.dataset.editField;
-      const m = findMessage(msgId);
-      if (!m) return;
+      const kind = span.dataset.editKind;
+      let initialVal = '';
+      if (kind === 'msg') {
+        const m = findMessage(span.dataset.editMsg);
+        if (!m) return;
+        initialVal = m[span.dataset.editField] ?? '';
+      } else {
+        initialVal = span.dataset.editVal ?? span.textContent ?? '';
+      }
       INLINE_EDITING = true;
       const input = document.createElement('input');
       input.type = 'text';
       input.className = 'inline-edit';
-      input.value = m[field] ?? '';
+      input.value = initialVal;
       span.replaceWith(input);
       input.focus();
       input.select();
@@ -1377,9 +1893,13 @@ function renderTree(scrollToSelected = false) {
         done = true;
         INLINE_EDITING = false;
         if (save) {
-          const payload = { cmd: 'edit_message', id: msgId };
-          payload[field] = input.value;
-          post(payload);
+          if (kind === 'msg') {
+            const payload = { cmd: 'edit_message', id: span.dataset.editMsg };
+            payload[span.dataset.editField] = input.value;
+            post(payload);
+          } else {
+            post({ cmd: 'edit_ui_text', original: span.dataset.editOrig, text: input.value });
+          }
         }
         renderTree();
       };
@@ -1398,35 +1918,52 @@ function renderSubpane() {
   const stylesEl = document.getElementById('sub-styles');
   if (stylesEl.contains(document.activeElement)) return; // don't clobber while editing hex color
   const sel = STATE.selected;
+  const ut = selectedUiText();
   const pal = STATE.palette || {};
   const palRows = Object.entries(pal).map(([k,v]) =>
     `<div class="css-prop"><span class="css-k">${esc(k)}</span>: <input class="color-pick" type="color" data-var="${esc(k)}" value="${esc(v)}" /><input class="hex-in" type="text" data-var="${esc(k)}" value="${esc(v)}" />;</div>`
   ).join('');
-  const dims = sel
-    ? `<div class="css-prop"><span class="css-k">width</span>: <span class="css-v">${sel.w}px</span>;</div><div class="css-prop"><span class="css-k">height</span>: <span class="css-v">${sel.h}px</span>;</div><div class="css-prop"><span class="css-k">origin</span>: <span class="css-v">${sel.x}px, ${sel.y}px</span>;</div>`
-    : `<div class="css-prop"><span class="css-k">viewport</span>: <span class="css-v">${STATE.viewport.w}px × ${STATE.viewport.h}px @ ${STATE.viewport.dpr}x</span>;</div>`;
+
+  const uiRule = ut
+    ? `<div class="css-rule">
+        <div class="css-sel">element.style /* Selected AirCord UI Text */ {</div>
+        <div class="css-prop"><span class="css-k">color</span>: <input class="ui-color-pick color-pick" type="color" data-orig="${esc(ut.original)}" value="${esc(ut.color)}" /><input class="ui-hex-in hex-in" type="text" data-orig="${esc(ut.original)}" value="${esc(ut.color)}" />;</div>
+        <div class="css-prop"><span class="css-k">width</span>: <span class="css-v">${ut.w}px</span>;</div>
+        <div class="css-prop"><span class="css-k">height</span>: <span class="css-v">${ut.h}px</span>;</div>
+        <div class="css-prop"><span class="css-k">origin</span>: <span class="css-v">${ut.x}px, ${ut.y}px</span>;</div>
+        <div class="css-sel">}</div>
+      </div>`
+    : `<div class="css-rule">
+        <div class="css-sel">${esc(sel ? sel.label : SELECTED_ID)} {</div>
+        ${sel
+          ? `<div class="css-prop"><span class="css-k">width</span>: <span class="css-v">${sel.w}px</span>;</div><div class="css-prop"><span class="css-k">height</span>: <span class="css-v">${sel.h}px</span>;</div><div class="css-prop"><span class="css-k">origin</span>: <span class="css-v">${sel.x}px, ${sel.y}px</span>;</div>`
+          : `<div class="css-prop"><span class="css-k">viewport</span>: <span class="css-v">${STATE.viewport.w}px × ${STATE.viewport.h}px @ ${STATE.viewport.dpr}x</span>;</div>`}
+        <div class="css-sel">}</div>
+      </div>`;
 
   stylesEl.innerHTML = `
+    ${uiRule}
     <div class="css-rule">
-      <div class="css-sel">${esc(sel ? sel.label : SELECTED_ID)} {</div>
-      ${dims}
-      <div class="css-sel">}</div>
-    </div>
-    <div class="css-rule">
-      <div class="css-sel">:root /* Live Editable RustCord Mac Theme */ {</div>
+      <div class="css-sel">:root /* Live Editable AirCord Theme */ {</div>
       ${palRows}
       <div class="css-sel">}</div>
     </div>`;
 
-  stylesEl.querySelectorAll('.color-pick').forEach((inp) => {
+  stylesEl.querySelectorAll('.ui-color-pick').forEach((inp) => {
+    inp.oninput = () => post({ cmd: 'set_ui_text_color', original: inp.dataset.orig, hex: inp.value });
+  });
+  stylesEl.querySelectorAll('.ui-hex-in').forEach((inp) => {
+    inp.onchange = () => post({ cmd: 'set_ui_text_color', original: inp.dataset.orig, hex: inp.value });
+  });
+  stylesEl.querySelectorAll('.color-pick:not(.ui-color-pick)').forEach((inp) => {
     inp.oninput = () => post({ cmd: 'set_theme_color', var: inp.dataset.var, hex: inp.value });
   });
-  stylesEl.querySelectorAll('.hex-in').forEach((inp) => {
+  stylesEl.querySelectorAll('.hex-in:not(.ui-hex-in)').forEach((inp) => {
     inp.onchange = () => post({ cmd: 'set_theme_color', var: inp.dataset.var, hex: inp.value });
   });
 
-  const w = sel ? sel.w : STATE.viewport.w;
-  const h = sel ? sel.h : STATE.viewport.h;
+  const w = ut ? ut.w : (sel ? sel.w : STATE.viewport.w);
+  const h = ut ? ut.h : (sel ? sel.h : STATE.viewport.h);
   document.getElementById('sub-computed').innerHTML = `
     <div class="box-wrap">
       <div class="bm-margin"><span class="bm-lbl">margin</span>
@@ -1515,6 +2052,8 @@ window.__updateRustCord = (next) => {
     if (SELECTED_ID.startsWith('m-')) {
       EXPANDED.add('messages');
       EXPANDED.add(SELECTED_ID);
+    } else if (SELECTED_ID.startsWith('ui-')) {
+      EXPANDED.add('ui-texts');
     }
     jump = true;
   }

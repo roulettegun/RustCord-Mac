@@ -92,6 +92,8 @@ const GROUPS: &[(&str, &[Shortcut])] = &[
             all("Navigate to current call", &[&[K::Mod, K::Shift, K::Alt, K::Text("V")]]),
             all("Toggle between last server and DMs", &[&[K::Mod, K::Alt, K::Right]]),
             all("Toggle QuickSwitcher", &[&[K::Mod, K::Text("K")]]),
+            all("Open Command Palette", &[&[K::Mod, K::Shift, K::Text("P")]]),
+            all("Toggle Focus / Zen Mode", &[&[K::Mod, K::Shift, K::Text("F")]]),
             all("Create or join a server", &[&[K::Mod, K::Shift, K::Text("N")]]),
         ],
     ),
@@ -140,7 +142,7 @@ const GROUPS: &[(&str, &[Shortcut])] = &[
             all("Open User Settings", &[&[K::Mod, K::Text(",")]]),
             all("Zoom in or out", &[&[K::Mod, K::Text("+")], &[K::Mod, K::Text("-")]]),
             all("Reset zoom", &[&[K::Mod, K::Text("0")]]),
-            all("Reload RustCord", &[&[K::Mod, K::Text("R")]]),
+            all("Reload AirCord", &[&[K::Mod, K::Text("R")]]),
             mac("Toggle Inspect Element / DevTools", &[&[K::Mod, K::Alt, K::Text("I")], &[K::Text("F12")]]),
             not_mac("Toggle Inspect Element / DevTools", &[&[K::Mod, K::Shift, K::Text("I")], &[K::Text("F12")]]),
             mac("Pick Element to Inspect", &[&[K::Mod, K::Alt, K::Text("C")]]),
@@ -218,6 +220,8 @@ pub const COMBOS_TOGGLE: &[KeyToken] = &[K::Mod, K::Text("/")];
 pub(crate) enum Action {
     Reload,
     QuickSwitcher,
+    CommandPalette,
+    ToggleZenMode,
     Settings,
     Combos,
     Search,
@@ -338,6 +342,7 @@ pub(crate) fn action(key: Key, m: Modifiers, mac: bool) -> Option<Action> {
         Key::Comma if plain => Action::Settings,
         Key::Slash | Key::Questionmark => Action::Combos,
         Key::F if plain => Action::Search,
+        Key::F if m.shift => Action::ToggleZenMode,
         Key::OpenBracket if mac && plain => Action::Back,
         Key::CloseBracket if mac && plain => Action::Forward,
         Key::Plus | Key::Equals => Action::ZoomIn,
@@ -346,6 +351,7 @@ pub(crate) fn action(key: Key, m: Modifiers, mac: bool) -> Option<Action> {
         Key::M if m.shift => Action::Mute,
         Key::D if m.shift => Action::Deafen,
         Key::P if plain => Action::Pins,
+        Key::P if m.shift => Action::CommandPalette,
         Key::U if plain => Action::Members,
         Key::U => Action::Upload,
         Key::E if plain => Action::Expression(crate::features::ExpressionTab::Emoji),
@@ -729,6 +735,18 @@ impl RustCord {
                         self.shortcuts_open = false;
                         self.open_switcher(ctx);
                     }
+                }
+                Action::CommandPalette => {
+                    if self.switcher.as_ref().is_some_and(|s| s.query.starts_with('>')) {
+                        self.close_switcher(ctx);
+                    } else if !other_dialog_up(ctx) {
+                        self.shortcuts_open = false;
+                        self.open_switcher_with(ctx, ">");
+                    }
+                }
+                Action::ToggleZenMode => {
+                    self.prefs.zen_mode = !self.prefs.zen_mode;
+                    self.save_prefs();
                 }
                 Action::Settings => {
                     if self.settings_open {
@@ -1202,6 +1220,8 @@ mod tests {
             let shifted = Modifiers { shift: true, ..m };
             assert_eq!(action(Key::M, shifted, mac), Some(Action::Mute));
             assert_eq!(action(Key::D, shifted, mac), Some(Action::Deafen));
+            assert_eq!(action(Key::P, shifted, mac), Some(Action::CommandPalette));
+            assert_eq!(action(Key::F, shifted, mac), Some(Action::ToggleZenMode));
             // ⌘M (minimize on macOS) doesn't mute.
             assert_eq!(action(Key::M, m, mac), None);
             // The text box keeps copy, paste, cut, select all and undo.

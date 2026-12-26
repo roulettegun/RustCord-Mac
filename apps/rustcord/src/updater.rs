@@ -1,4 +1,4 @@
-//! Automatic updates, for an installed RustCord:
+//! Automatic updates, for an installed AirCord:
 //! - **Windows:** installed with RustCordSetup (the uninstaller is beside the
 //!   program). The new version's installer runs silently; it moves the
 //!   running program aside, as `rustcord.old`.
@@ -7,18 +7,19 @@
 //!   `.tar.gz` is renamed over it (the running one carries on from the old
 //!   file). Copies from a package manager, such as the AUR's, have no record
 //!   and are left to it.
-//! - **macOS:** RustCord.app in a folder RustCord may write to, such as
-//!   Applications (not the disk image itself). The new RustCord.app is copied
-//!   out of the release's `.dmg` beside it and swapped in; the old one is
-//!   kept as `.RustCord-old.app` until the next start.
+//! - **macOS:** AirCord.app in a folder AirCord may write to, such as
+//!   Applications (not the disk image itself). The new AirCord.app is copied
+//!   out of the release's `.dmg` or `.zip` beside it and swapped in; the old
+//!   one is kept as `.AirCord-old.app` until the next start.
 //!
-//! A minute after it starts, and every six hours after that, RustCord asks
-//! GitHub for its latest release. A newer version's download (the Windows
-//! installer, the Linux .tar.gz or the macOS .dmg) is checked against the
-//! SHA-256 and the signature published beside it (made with RustCord's
-//! update key, which isn't on GitHub, see [`UPDATE_KEY`]) and installed for
-//! the next start, and the title bar shows Discord's green "Update Ready!"
-//! button, which restarts into it.
+//! A minute after it starts, and every six hours after that, AirCord asks
+//! GitHub for its latest release. On Windows and Linux, a newer version's
+//! download is checked against the SHA-256 and the signature published beside
+//! it (made with the update key, see [`UPDATE_KEY`]); on macOS, releases from
+//! `roulettegun/AirCord` are verified against `DOWNLOADS`, optional
+//! `.sha256` / GitHub `digest`, and extracted `.app` bundle structure, then
+//! installed for the next start, and the title bar shows Discord's green
+//! "Update Ready!" button, which restarts into it.
 //!
 //! Whether it does this is one switch in Settings → About (on unless turned
 //! off): on Windows the registry value `HKCU\Software\RustCord\AutoUpdate`
@@ -46,18 +47,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The latest published (not draft, not pre-release) release.
-const LATEST: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/roulettegun/AirCord/releases/latest";
 /// The newest published releases, betas included (for "Get beta updates").
-const RECENT: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases?per_page=20";
+const RECENT: &str = "https://api.github.com/repos/roulettegun/AirCord/releases?per_page=20";
 /// The public page that redirects to the latest release's tag: read when the
 /// API's allowance (60 an hour per address without a login) is used up (#275),
 /// and opened by the green button of a copy that doesn't update itself.
-pub const LATEST_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases/latest";
+pub const LATEST_PAGE: &str = "https://github.com/roulettegun/AirCord/releases/latest";
 /// Where downloads come from (nothing else is installed).
-const DOWNLOADS: &str = "https://github.com/VRonGitHub/RustCord/releases/download/";
-pub const RELEASES_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases";
-/// RustCord's GitHub page (Settings → About → GitHub).
-pub const REPO_PAGE: &str = "https://github.com/VRonGitHub/RustCord";
+const DOWNLOADS: &str = "https://github.com/roulettegun/AirCord/releases/download/";
+pub const RELEASES_PAGE: &str = "https://github.com/roulettegun/AirCord/releases";
+/// AirCord's GitHub page (Settings → About → Star on GitHub).
+pub const REPO_PAGE: &str = "https://github.com/roulettegun/AirCord";
+const USER_AGENT: &str = "AirCord";
 /// The public half of RustCord's update key. A download is installed only
 /// with a `.sig` made with its secret half (`rustcord-sign` in apps/setup, run
 /// on the maintainer's PC by build-installer.cmd for the Windows installer and
@@ -130,8 +132,8 @@ impl Updater {
         // Dev aid (`RUSTCORD_DEV_UPDATE_FROM=<version>`): a development build
         // acts as the installed copy at that version, checking right away,
         // so an update can be tried from start to end. On Windows it goes to
-        // the real install, in %LOCALAPPDATA%\Programs\RustCord; elsewhere
-        // the build itself has to be installed.
+        // the real install, in %LOCALAPPDATA%\Programs\RustCord; on macOS
+        // `RUSTCORD_DEV_MAC_APP` can point to a writable `.app` bundle.
         let pretend = crate::diagnostics::dev_var("RUSTCORD_DEV_UPDATE_FROM").ok();
         let install = Install::find(pretend.is_some());
         if install.is_none() && cfg!(debug_assertions) {
@@ -304,22 +306,25 @@ impl Install {
         (recorded == exe).then_some(Self::Linux(exe))
     }
 
-    /// The app bundle around the program, when RustCord may replace it:
+    /// The app bundle around the program, when AirCord may replace it:
     /// not on a disk image, not in a translocated (quarantined) copy, and
     /// in a folder it can write to.
     #[cfg(target_os = "macos")]
-    fn find(_pretend: bool) -> Option<Self> {
-        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
-        let macos = exe.parent()?;
-        let app = macos.parent()?.parent()?;
-        if macos.file_name()? != "MacOS" || app.extension()? != "app" {
-            return None;
-        }
+    fn find(pretend: bool) -> Option<Self> {
+        let app = if pretend {
+            if let Ok(dev_app) = crate::diagnostics::dev_var("RUSTCORD_DEV_MAC_APP") {
+                resolve_mac_app(Path::new(&dev_app))?
+            } else {
+                enclosing_mac_app(&std::env::current_exe().ok()?.canonicalize().ok()?)?
+            }
+        } else {
+            enclosing_mac_app(&std::env::current_exe().ok()?.canonicalize().ok()?)?
+        };
         let place = app.to_string_lossy();
         if place.starts_with("/Volumes/") || place.contains("/AppTranslocation/") {
             return None;
         }
-        writable(app.parent()?).then(|| Self::Mac(app.to_path_buf()))
+        (app.is_dir() && writable(app.parent()?)).then_some(Self::Mac(app))
     }
 
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -335,7 +340,7 @@ impl Install {
             #[cfg(target_os = "linux")]
             Self::Linux(exe) => exe.clone(),
             #[cfg(target_os = "macos")]
-            Self::Mac(app) => app.join("Contents").join("MacOS").join("rustcord"),
+            Self::Mac(app) => app.join("Contents").join("MacOS").join(mac_bundle_executable(app)),
         }
     }
 
@@ -369,11 +374,16 @@ impl Install {
             #[cfg(target_os = "macos")]
             Self::Mac(app) => {
                 let _ = std::fs::remove_dir_all(aside_app(app, "old"));
+                if let Some(parent) = app.parent() {
+                    for legacy in [".RustCord-old.app", ".AirCord-old.app"] {
+                        let _ = std::fs::remove_dir_all(parent.join(legacy));
+                    }
+                }
             }
         }
     }
 
-    /// Installs the checked download `file` (RustCord `version`) for the next start.
+    /// Installs the checked download `file` (AirCord `version`) for the next start.
     fn install(&self, file: &Path, version: &str) -> Result<(), String> {
         match self {
             #[cfg(windows)]
@@ -381,7 +391,7 @@ impl Install {
             #[cfg(target_os = "linux")]
             Self::Linux(exe) => install_tarball(file, exe, version),
             #[cfg(target_os = "macos")]
-            Self::Mac(app) => install_dmg(file, app, version),
+            Self::Mac(app) => install_macos_archive(file, app, version),
         }
     }
 }
@@ -437,12 +447,63 @@ fn replace_program(new: &Path, exe: &Path) -> std::io::Result<()> {
     copied
 }
 
-/// `app` with a dot and `what` in its name, beside it (`.RustCord-old.app`):
+/// `app` with a dot and `what` in its name, beside it (`.AirCord-old.app`):
 /// hidden in the Finder, and never taken for the real app.
 #[cfg(target_os = "macos")]
 fn aside_app(app: &Path, what: &str) -> PathBuf {
-    let stem = app.file_stem().map_or_else(|| "RustCord".into(), |s| s.to_string_lossy().into_owned());
+    let stem = app.file_stem().map_or_else(|| "AirCord".into(), |s| s.to_string_lossy().into_owned());
     app.with_file_name(format!(".{stem}-{what}.app"))
+}
+
+/// Resolve a `.app` bundle path from an executable inside `*.app/Contents/MacOS/...`.
+#[cfg(target_os = "macos")]
+fn enclosing_mac_app(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    let app = macos.parent()?.parent()?;
+    if macos.file_name()? != "MacOS" || app.extension()? != "app" {
+        return None;
+    }
+    Some(app.to_path_buf())
+}
+
+/// Resolve a `.app` bundle path from either a `.app` directory or a binary inside it.
+#[cfg(target_os = "macos")]
+fn resolve_mac_app(path: &Path) -> Option<PathBuf> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    if path.extension().and_then(|e| e.to_str()) == Some("app") {
+        Some(path)
+    } else {
+        enclosing_mac_app(&path)
+    }
+}
+
+/// Parse `CFBundleExecutable` from `<app>/Contents/Info.plist`, falling back to `"rustcord"`.
+#[cfg(target_os = "macos")]
+fn mac_bundle_executable(app: &Path) -> String {
+    let plist = app.join("Contents").join("Info.plist");
+    if let Ok(xml) = std::fs::read_to_string(&plist) {
+        if let Some(after_key) = xml.split("<key>CFBundleExecutable</key>").nth(1) {
+            if let Some(after_open) = after_key.split("<string>").nth(1) {
+                if let Some((val, _)) = after_open.split_once("</string>") {
+                    let val = val.trim();
+                    if !val.is_empty() && !val.contains('/') && !val.contains("..") {
+                        return val.to_string();
+                    }
+                }
+            }
+        }
+    }
+    if plist.is_file() {
+        if let Ok(out) = std::process::Command::new("plutil").args(["-extract", "CFBundleExecutable", "raw", "-o", "-"]).arg(&plist).output() {
+            if out.status.success() {
+                let val = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !val.is_empty() && !val.contains('/') && !val.contains("..") {
+                    return val;
+                }
+            }
+        }
+    }
+    "rustcord".to_string()
 }
 
 /// Can files be made in `dir`?
@@ -454,45 +515,148 @@ fn writable(dir: &Path) -> bool {
     ok
 }
 
-/// Copies RustCord.app out of the release's .dmg to beside `app`, then swaps
-/// the two.
+/// Locate the `.app` bundle inside an extracted/mounted directory (root or 1 subdir deep).
 #[cfg(target_os = "macos")]
-fn install_dmg(file: &Path, app: &Path, version: &str) -> Result<(), String> {
-    use std::process::Command;
-    let unpack_failed = |e: &dyn std::fmt::Display| crate::i18n::trf("Couldn't unpack RustCord {version} ({e})", &[("version", &version), ("e", &e)]);
-    // (Next to the download, in the update's own folder: see `work_dir`.)
-    let mount = file.with_file_name("mounted");
-    std::fs::create_dir(&mount).map_err(|e| unpack_failed(&e))?;
-    let attached = Command::new("hdiutil").arg("attach").arg(file).args(["-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mount).output().map_err(|e| unpack_failed(&e))?;
-    if !attached.status.success() {
-        let _ = std::fs::remove_dir(&mount);
-        return Err(unpack_failed(&String::from_utf8_lossy(&attached.stderr).trim()));
+fn find_app_bundle(root: &Path) -> Option<PathBuf> {
+    const PREFERRED: &[&str] = &["AirCord.app", "AirCord Mac.app", "RustCord Mac.app", "RustCord.app"];
+    for name in PREFERRED {
+        let candidate = root.join(name);
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
     }
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(root)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_dir())
+        .collect();
+    entries.sort();
+    if let Some(app) = entries.iter().find(|p| p.extension().and_then(|e| e.to_str()) == Some("app")) {
+        return Some(app.clone());
+    }
+    for sub in entries {
+        if sub.file_name().and_then(|n| n.to_str()) == Some("__MACOSX") {
+            continue;
+        }
+        for name in PREFERRED {
+            let candidate = sub.join(name);
+            if candidate.is_dir() {
+                return Some(candidate);
+            }
+        }
+        let mut sub_entries: Vec<PathBuf> = std::fs::read_dir(&sub)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_dir() && p.extension().and_then(|e| e.to_str()) == Some("app"))
+            .collect();
+        sub_entries.sort();
+        if let Some(app) = sub_entries.into_iter().next() {
+            return Some(app);
+        }
+    }
+    None
+}
+
+/// Validate that a staged `.app` bundle has `Contents/Info.plist` and a valid
+/// executable inside `Contents/MacOS/`.
+#[cfg(target_os = "macos")]
+fn validate_app_bundle(staged: &Path, version: &str) -> Result<(), String> {
+    let invalid = || crate::i18n::trf("AirCord {version}'s update bundle is incomplete", &[("version", &version)]);
+    if !staged.join("Contents").join("Info.plist").is_file() {
+        return Err(invalid());
+    }
+    let exe = staged.join("Contents").join("MacOS").join(mac_bundle_executable(staged));
+    if !exe.is_file() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// Unpacks `.dmg` or `.zip` release archive, locates the `.app` bundle,
+/// validates its structure, stages it beside `app`, and atomically swaps.
+#[cfg(target_os = "macos")]
+fn install_macos_archive(file: &Path, app: &Path, version: &str) -> Result<(), String> {
+    use std::process::Command;
+    let unpack_failed = |e: &dyn std::fmt::Display| crate::i18n::trf("Couldn't unpack AirCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let ext = file.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
     let staged = aside_app(app, version);
     let _ = std::fs::remove_dir_all(&staged);
-    // ditto keeps the bundle's signature, attributes and links as they are.
-    let copied = Command::new("ditto").arg(mount.join("RustCord.app")).arg(&staged).status();
-    let detached = Command::new("hdiutil").arg("detach").arg(&mount).arg("-quiet").status();
-    if !detached.is_ok_and(|s| s.success()) {
-        let _ = Command::new("hdiutil").arg("detach").arg(&mount).args(["-quiet", "-force"]).status();
-    }
-    let _ = std::fs::remove_dir(&mount);
-    match copied {
-        Ok(s) if s.success() => {}
-        Ok(s) => {
-            let _ = std::fs::remove_dir_all(&staged);
-            return Err(unpack_failed(&s));
+
+    match ext.as_str() {
+        "dmg" => {
+            let mount = file.with_file_name("mounted");
+            let _ = std::fs::remove_dir_all(&mount);
+            std::fs::create_dir(&mount).map_err(|e| unpack_failed(&e))?;
+            let attached = Command::new("hdiutil").arg("attach").arg(file).args(["-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mount).output().map_err(|e| unpack_failed(&e))?;
+            if !attached.status.success() {
+                let _ = std::fs::remove_dir(&mount);
+                return Err(unpack_failed(&String::from_utf8_lossy(&attached.stderr).trim()));
+            }
+            let copy_res = match find_app_bundle(&mount) {
+                Some(src_app) => Command::new("ditto").arg(&src_app).arg(&staged).status().map_err(|e| unpack_failed(&e)),
+                None => Err(unpack_failed(&"no .app bundle in disk image")),
+            };
+            let detached = Command::new("hdiutil").arg("detach").arg(&mount).arg("-quiet").status();
+            if !detached.is_ok_and(|s| s.success()) {
+                let _ = Command::new("hdiutil").arg("detach").arg(&mount).args(["-quiet", "-force"]).status();
+            }
+            let _ = std::fs::remove_dir(&mount);
+            match copy_res {
+                Ok(s) if s.success() => {}
+                Ok(s) => {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(unpack_failed(&s));
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(e);
+                }
+            }
         }
-        Err(e) => return Err(unpack_failed(&e)),
+        "zip" => {
+            let unpack = file.with_file_name("unpacked");
+            let _ = std::fs::remove_dir_all(&unpack);
+            std::fs::create_dir(&unpack).map_err(|e| unpack_failed(&e))?;
+            let unzipped = Command::new("ditto").args(["-x", "-k"]).arg(file).arg(&unpack).status();
+            let copy_res = match unzipped {
+                Ok(s) if s.success() => match find_app_bundle(&unpack) {
+                    Some(src_app) => Command::new("ditto").arg(&src_app).arg(&staged).status().map_err(|e| unpack_failed(&e)),
+                    None => Err(unpack_failed(&"no .app bundle in zip archive")),
+                },
+                Ok(s) => Err(unpack_failed(&s)),
+                Err(e) => Err(unpack_failed(&e)),
+            };
+            let _ = std::fs::remove_dir_all(&unpack);
+            match copy_res {
+                Ok(s) if s.success() => {}
+                Ok(s) => {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(unpack_failed(&s));
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_dir_all(&staged);
+                    return Err(e);
+                }
+            }
+        }
+        _ => return Err(unpack_failed(&"unsupported macOS archive format")),
     }
+
+    if let Err(e) = validate_app_bundle(&staged, version) {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(e);
+    }
+
     swap_app(&staged, app).map_err(|e| {
         let _ = std::fs::remove_dir_all(&staged);
-        crate::i18n::trf("Couldn't put RustCord {version} in place ({e})", &[("version", &version), ("e", &e)])
+        crate::i18n::trf("Couldn't put AirCord {version} in place ({e})", &[("version", &version), ("e", &e)])
     })
 }
 
 /// Puts `staged` where `app` is and keeps the old app beside it until the
-/// next start (the running RustCord is still using it). If the new one
+/// next start (the running AirCord is still using it). If the new one
 /// can't be moved in, the old one goes back.
 #[cfg(target_os = "macos")]
 fn swap_app(staged: &Path, app: &Path) -> std::io::Result<()> {
@@ -532,7 +696,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<Ask>, ctx: &eframe::egui::Context
         ctx.request_repaint();
     };
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("RustCord").build() else { return };
+    let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent(USER_AGENT).build() else { return };
     if let Some(install) = install {
         install.clean_up();
     }
@@ -555,7 +719,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<Ask>, ctx: &eframe::egui::Context
             set(Status::Checking);
             match runtime.block_on(latest(&client, betas_on())) {
                 Ok((version, _)) if newer(&version, &installed) => {
-                    log::info!("updater: RustCord {version} is out");
+                    log::info!("updater: AirCord {version} is out");
                     set(Status::Available(version));
                 }
                 Ok(_) => set(Status::UpToDate(chrono::Local::now())),
@@ -572,7 +736,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<Ask>, ctx: &eframe::egui::Context
         if asked == Some(Ask::Look) {
             match runtime.block_on(latest(&client, betas_on())) {
                 Ok((version, _)) if newer(&version, &installed) => {
-                    log::info!("updater: RustCord {version} is out");
+                    log::info!("updater: AirCord {version} is out");
                     set(Status::Found(version));
                 }
                 Ok(_) => set(ready.map_or_else(|| Status::UpToDate(chrono::Local::now()), Status::Ready)),
@@ -585,7 +749,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<Ask>, ctx: &eframe::egui::Context
         }
         match runtime.block_on(update(&client, install, &installed, betas_on(), &set)) {
             Ok(Some(version)) => {
-                log::info!("updater: RustCord {version} is installed and starts next time");
+                log::info!("updater: AirCord {version} is installed and starts next time");
                 installed = version.clone();
                 set(Status::Ready(version));
             }
@@ -607,17 +771,87 @@ fn linux_folder(version: &str) -> String {
 /// the Linux archive and the macOS disk image.
 fn release_files(version: &str) -> [String; 3] {
     let suffix = if cfg!(target_arch = "aarch64") { "-arm64" } else { "" };
-    [format!("RustCordSetup-{version}{suffix}.exe"), format!("{}.tar.gz", linux_folder(version)), format!("RustCord-{version}-macos-universal.dmg")]
+    [format!("RustCordSetup-{version}{suffix}.exe"), format!("{}.tar.gz", linux_folder(version)), format!("AirCord-{version}-macos-universal.dmg")]
 }
 
 /// The release a `/releases/tag/<tag>` page is for, with every system's
-/// download, checksum and signature where releases keep them (each download
-/// is still checked against its checksum and signature).
+/// download, checksum and signature where releases keep them.
 fn release_at(page: &str) -> Option<serde_json::Value> {
     let tag = page.strip_prefix(RELEASES_PAGE)?.strip_prefix("/tag/")?.split(['?', '#']).next().filter(|t| !t.is_empty() && !t.contains('/'))?;
+    let version = tag.trim_start_matches('v');
     let asset = |name: String| serde_json::json!({ "name": name, "browser_download_url": format!("{DOWNLOADS}{tag}/{name}"), "size": 0 });
-    let assets: Vec<serde_json::Value> = release_files(tag.trim_start_matches('v')).into_iter().flat_map(|file| [asset(format!("{file}.sha256")), asset(format!("{file}.sig")), asset(file)]).collect();
-    Some(serde_json::json!({ "tag_name": tag, "assets": assets }))
+    let mut assets: Vec<serde_json::Value> = release_files(version).into_iter().flat_map(|file| [asset(format!("{file}.sha256")), asset(format!("{file}.sig")), asset(file)]).collect();
+    let mac_arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
+    let mac_zip = format!("AirCord-Mac-{version}-{mac_arch}.zip");
+    assets.push(asset(format!("{mac_zip}.sha256")));
+    assets.push(asset(mac_zip));
+    Some(serde_json::json!({ "tag_name": tag, "assets": assets, "_fallback": true }))
+}
+
+/// Selects the best macOS release asset (`.dmg` or `.zip`) for `arch`
+/// (`"aarch64"` / `"arm64"` or `"x86_64"`), excluding checksum/signature files
+/// and Windows/Linux/Android builds. Returns `(name, browser_download_url, size)`.
+pub(crate) fn select_macos_asset(assets: &[serde_json::Value], arch: &str) -> Option<(String, String, u64)> {
+    let target_arm64 = matches!(arch, "aarch64" | "arm64");
+    let target_x64 = matches!(arch, "x86_64" | "x64" | "amd64");
+
+    let mut best: Option<((u8, u8), (String, String, u64))> = None;
+    for a in assets {
+        let Some(name) = a["name"].as_str().filter(|s| !s.is_empty()) else { continue };
+        let Some(url) = a["browser_download_url"].as_str().filter(|s| !s.is_empty()) else { continue };
+        let size = a["size"].as_u64().unwrap_or(0);
+        let lower = name.to_ascii_lowercase();
+
+        if lower.ends_with(".sha256") || lower.ends_with(".sig") || lower.ends_with(".asc") {
+            continue;
+        }
+        let is_dmg = lower.ends_with(".dmg");
+        let is_zip = lower.ends_with(".zip");
+        if !is_dmg && !is_zip {
+            continue;
+        }
+        let tokens: Vec<&str> = lower.split(['-', '_', '.', ' ']).filter(|s| !s.is_empty()).collect();
+        let is_excluded = tokens
+            .iter()
+            .any(|t| matches!(*t, "win" | "win32" | "win64" | "windows" | "linux" | "ubuntu" | "fedora" | "android"))
+            || ["windows", "win32", "win64", "linux", "ubuntu", "fedora", "android"]
+                .iter()
+                .any(|bad| lower.contains(bad));
+        if is_excluded {
+            continue;
+        }
+        let has_mac_marker = ["macos", "darwin", "mac", "universal", "arm64", "aarch64", "x86_64"]
+            .iter()
+            .any(|m| lower.contains(m));
+        if !has_mac_marker {
+            continue;
+        }
+        let has_arm64 = lower.contains("arm64") || lower.contains("aarch64");
+        let has_x64 = lower.contains("x86_64") || lower.contains("x64") || lower.contains("amd64");
+        let is_universal = lower.contains("universal");
+
+        if target_arm64 && has_x64 && !has_arm64 && !is_universal {
+            continue;
+        }
+        if target_x64 && has_arm64 && !has_x64 && !is_universal {
+            continue;
+        }
+
+        let arch_match = (target_arm64 && has_arm64) || (target_x64 && has_x64);
+        let tier = if arch_match && !is_universal {
+            3
+        } else if is_universal {
+            2
+        } else {
+            1
+        };
+        let ext_rank = if is_dmg { 2 } else { 1 };
+        let score = (tier, ext_rank);
+        if best.as_ref().is_none_or(|(b_score, _)| score > *b_score) {
+            best = Some((score, (name.to_string(), url.to_string(), size)));
+        }
+    }
+    best.map(|(_, picked)| picked)
 }
 
 /// What an installer's signature covers: its version and its SHA-256
@@ -689,12 +923,132 @@ pub fn is_release_page(url: &str) -> bool {
         .is_some_and(|v| !v.is_empty() && v.len() <= 40 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-'))
 }
 
+/// Parse an optional 64-character SHA-256 hex digest from a GitHub asset's
+/// `"digest": "sha256:..."` field.
+fn parse_asset_digest(asset: &serde_json::Value) -> Option<String> {
+    let raw = asset["digest"].as_str()?;
+    let hex = raw.strip_prefix("sha256:")?.trim();
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
+}
+
+#[cfg(target_os = "macos")]
+async fn update_macos(client: &reqwest::Client, install: &Install, version: &str, release: &serde_json::Value, set: &impl Fn(Status)) -> Result<Option<String>, String> {
+    let assets = release["assets"].as_array().cloned().unwrap_or_default();
+    let is_fallback = release.get("_fallback").and_then(|v| v.as_bool()) == Some(true);
+    let mut candidates: Vec<(String, String, u64)> = Vec::new();
+    if is_fallback {
+        let dmg_only: Vec<serde_json::Value> = assets.iter().filter(|a| a["name"].as_str().is_some_and(|n| n.to_ascii_lowercase().ends_with(".dmg"))).cloned().collect();
+        let zip_only: Vec<serde_json::Value> = assets.iter().filter(|a| a["name"].as_str().is_some_and(|n| n.to_ascii_lowercase().ends_with(".zip"))).cloned().collect();
+        if let Some(c) = select_macos_asset(&dmg_only, std::env::consts::ARCH) {
+            candidates.push(c);
+        }
+        if let Some(c) = select_macos_asset(&zip_only, std::env::consts::ARCH) {
+            candidates.push(c);
+        }
+    } else if let Some(c) = select_macos_asset(&assets, std::env::consts::ARCH) {
+        candidates.push(c);
+    }
+
+    if candidates.is_empty() {
+        return Err(crate::i18n::trf("AirCord {version} has no download for this system yet", &[("version", &version)]));
+    }
+
+    let failed = |e: reqwest::Error| crate::i18n::trf("Couldn't download AirCord {version} ({e})", &[("version", &version), ("e", &e)]);
+    let total_candidates = candidates.len();
+    for (idx, (name, url, size)) in candidates.into_iter().enumerate() {
+        if !url.starts_with(DOWNLOADS) {
+            return Err(crate::i18n::trf("AirCord {version}'s download isn't on AirCord's release page", &[("version", &version)]));
+        }
+        let mut expected_sha256: Option<String> = None;
+        if let Some(sum_url) = assets.iter().find(|a| a["name"].as_str() == Some(&format!("{name}.sha256"))).and_then(|a| a["browser_download_url"].as_str()) {
+            if sum_url.starts_with(DOWNLOADS) {
+                match client.get(sum_url).send().await {
+                    Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND && is_fallback => {}
+                    Ok(resp) => {
+                        let sums = resp.error_for_status().map_err(failed)?.text().await.map_err(failed)?;
+                        let hex = sums
+                            .split_whitespace()
+                            .next()
+                            .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+                            .ok_or_else(|| crate::i18n::trf("AirCord {version}'s checksum file is unreadable", &[("version", &version)]))?
+                            .to_ascii_lowercase();
+                        expected_sha256 = Some(hex);
+                    }
+                    Err(e) => return Err(failed(e)),
+                }
+            }
+        }
+        if expected_sha256.is_none() {
+            if let Some(asset_obj) = assets.iter().find(|a| a["name"].as_str() == Some(name.as_str())) {
+                expected_sha256 = parse_asset_digest(asset_obj);
+            }
+        }
+
+        let resp = client.get(&url).timeout(Duration::from_secs(30 * 60)).send().await.map_err(failed)?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND && idx + 1 < total_candidates {
+            log::info!("updater: {name} returned 404 in fallback mode, probing next macOS candidate");
+            continue;
+        }
+        let mut response = resp.error_for_status().map_err(failed)?;
+
+        log::info!("updater: downloading AirCord {version} ({name})");
+        let work = work_dir().map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+        let file = work.join(&name);
+        let total = response.content_length().unwrap_or(size);
+        let downloaded = async {
+            use sha2::Digest;
+            use std::io::Write;
+            let mut out = std::fs::File::create(&file).map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+            let mut hash = sha2::Sha256::new();
+            let mut done = 0u64;
+            let mut shown = u64::MAX;
+            while let Some(chunk) = response.chunk().await.map_err(failed)? {
+                out.write_all(&chunk).map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+                hash.update(&chunk);
+                done += chunk.len() as u64;
+                let percent = done * 100 / total.max(1);
+                if percent != shown {
+                    shown = percent;
+                    set(Status::Downloading { version: version.to_string(), done, total });
+                }
+            }
+            out.flush().map_err(|e| crate::i18n::trf("Couldn't save the download ({e})", &[("e", &e)]))?;
+            if done == 0 {
+                return Err(crate::i18n::trf("AirCord {version}'s download was empty", &[("version", &version)]));
+            }
+            let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+            if let Some(expected) = &expected_sha256 {
+                if &got != expected {
+                    return Err(crate::i18n::trf("AirCord {version}'s download was damaged (its checksum doesn't match)", &[("version", &version)]));
+                }
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(e) = downloaded {
+            let _ = std::fs::remove_dir_all(&work);
+            return Err(e);
+        }
+
+        set(Status::Installing(version.to_string()));
+        log::info!("updater: installing AirCord {version}");
+        let result = install.install(&file, version);
+        let _ = std::fs::remove_dir_all(&work);
+        return result.map(|()| Some(version.to_string()));
+    }
+    Err(crate::i18n::trf("AirCord {version} has no download for this system yet", &[("version", &version)]))
+}
+
 /// Install the latest release (with `betas`, the newest beta or release) if
 /// it is newer than `installed`: its version when it was.
 async fn update(client: &reqwest::Client, install: &Install, installed: &str, betas: bool, set: &impl Fn(Status)) -> Result<Option<String>, String> {
     let (version, release) = latest(client, betas).await?;
     if !newer(&version, installed) {
         return Ok(None);
+    }
+    #[cfg(target_os = "macos")]
+    if matches!(install, Install::Mac(_)) {
+        return update_macos(client, install, &version, &release, set).await;
     }
     let name = install.asset(&version);
     let asset = |file: &str| {
@@ -924,29 +1278,139 @@ fn set_enabled(on: bool) {
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        newer, parse_asset_digest, release_at, select_macos_asset, signed_by, update_message,
+        work_dir, Ask, Status, Updater, DOWNLOADS, LATEST, LATEST_PAGE, RECENT, RELEASES_PAGE,
+        REPO_PAGE, UPDATE_KEY, USER_AGENT,
+    };
+
+    #[test]
+    fn repo_urls_and_user_agent_target_roulettegun_aircord() {
+        assert_eq!(REPO_PAGE, "https://github.com/roulettegun/AirCord");
+        assert_eq!(RELEASES_PAGE, "https://github.com/roulettegun/AirCord/releases");
+        assert_eq!(LATEST_PAGE, "https://github.com/roulettegun/AirCord/releases/latest");
+        assert_eq!(DOWNLOADS, "https://github.com/roulettegun/AirCord/releases/download/");
+        assert_eq!(LATEST, "https://api.github.com/repos/roulettegun/AirCord/releases/latest");
+        assert_eq!(RECENT, "https://api.github.com/repos/roulettegun/AirCord/releases?per_page=20");
+        assert_eq!(USER_AGENT, "AirCord");
+    }
 
     #[test]
     fn the_release_page_names_the_latest_release() {
-        let r = release_at("https://github.com/VRonGitHub/RustCord/releases/tag/v0.4.48").unwrap();
-        assert_eq!(r["tag_name"], "v0.4.48");
+        let r = release_at("https://github.com/roulettegun/AirCord/releases/tag/v0.5.0").unwrap();
+        assert_eq!(r["tag_name"], "v0.5.0");
         let urls: Vec<&str> = r["assets"].as_array().unwrap().iter().filter_map(|a| a["browser_download_url"].as_str()).collect();
         let (setup, archive) = if cfg!(target_arch = "aarch64") {
-            ("RustCordSetup-0.4.48-arm64.exe", "RustCord-0.4.48-linux-aarch64.tar.gz")
+            ("RustCordSetup-0.5.0-arm64.exe", "RustCord-0.5.0-linux-aarch64.tar.gz")
         } else {
-            ("RustCordSetup-0.4.48.exe", "RustCord-0.4.48-linux-x86_64.tar.gz")
+            ("RustCordSetup-0.5.0.exe", "RustCord-0.5.0-linux-x86_64.tar.gz")
         };
         for file in [setup, archive] {
             for suffix in ["", ".sha256", ".sig"] {
-                let url = format!("https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/{file}{suffix}");
+                let url = format!("https://github.com/roulettegun/AirCord/releases/download/v0.5.0/{file}{suffix}");
                 assert!(urls.contains(&url.as_str()));
             }
         }
-        assert!(urls.contains(&"https://github.com/VRonGitHub/RustCord/releases/download/v0.4.48/RustCord-0.4.48-macos-universal.dmg"));
+        assert!(urls.contains(&"https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-0.5.0-macos-universal.dmg"));
+        let mac_arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x86_64" };
+        assert!(urls.contains(&format!("https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-Mac-0.5.0-{mac_arch}.zip").as_str()));
+        assert!(urls.contains(&format!("https://github.com/roulettegun/AirCord/releases/download/v0.5.0/AirCord-Mac-0.5.0-{mac_arch}.zip.sha256").as_str()));
         // (Not redirected: no tag, no release.)
-        assert!(release_at("https://github.com/VRonGitHub/RustCord/releases/latest").is_none());
+        assert!(release_at("https://github.com/roulettegun/AirCord/releases/latest").is_none());
         assert!(release_at("https://example.com/releases/tag/v9").is_none());
     }
-    use super::{newer, release_at, signed_by, update_message, work_dir, UPDATE_KEY};
+
+    #[test]
+    fn select_macos_asset_matches_arch_and_excludes_non_macos() {
+        let assets = vec![
+            serde_json::json!({ "name": "AirCord-0.5.0-windows-x86_64.zip", "browser_download_url": "https://example.com/win.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-win32-arm64.zip", "browser_download_url": "https://example.com/win32.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-win64-x86_64.dmg", "browser_download_url": "https://example.com/win64.dmg", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-win-arm64.zip", "browser_download_url": "https://example.com/win-dash.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-linux-arm64.zip", "browser_download_url": "https://example.com/linux.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-ubuntu-arm64.zip", "browser_download_url": "https://example.com/ubuntu.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-fedora-arm64.zip", "browser_download_url": "https://example.com/fedora.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-android-arm64.zip", "browser_download_url": "https://example.com/android.zip", "size": 100 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-macos-arm64.dmg.sha256", "browser_download_url": "https://example.com/dmg.sha256", "size": 64 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-macos-arm64.dmg.sig", "browser_download_url": "https://example.com/dmg.sig", "size": 128 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-macos-arm64.dmg.asc", "browser_download_url": "https://example.com/dmg.asc", "size": 128 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-macos-x86_64.dmg", "browser_download_url": "https://example.com/x64.dmg", "size": 200 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-macos-universal.dmg", "browser_download_url": "https://example.com/uni.dmg", "size": 300 }),
+            serde_json::json!({ "name": "AirCord-Mac-0.5.0-arm64.zip", "browser_download_url": "https://example.com/arm64.zip", "size": 250 }),
+        ];
+
+        // On aarch64: arch-specific .zip beats universal .dmg, while x86_64-only is excluded if alone.
+        let picked = select_macos_asset(&assets, "aarch64").unwrap();
+        assert_eq!(picked.0, "AirCord-Mac-0.5.0-arm64.zip");
+
+        // On x86_64: arch-specific .dmg beats universal .dmg.
+        let picked_x64 = select_macos_asset(&assets, "x86_64").unwrap();
+        assert_eq!(picked_x64.0, "AirCord-0.5.0-macos-x86_64.dmg");
+
+        // Arch-specific .dmg beats arch-specific .zip at the same tier.
+        let both_arm64 = vec![
+            serde_json::json!({ "name": "AirCord-Mac-0.5.0-arm64.zip", "browser_download_url": "https://example.com/arm64.zip", "size": 250 }),
+            serde_json::json!({ "name": "AirCord-0.5.0-darwin-arm64.dmg", "browser_download_url": "https://example.com/arm64.dmg", "size": 260 }),
+        ];
+        assert_eq!(select_macos_asset(&both_arm64, "aarch64").unwrap().0, "AirCord-0.5.0-darwin-arm64.dmg");
+
+        // Mismatched arch alone is rejected.
+        let x64_only = vec![serde_json::json!({ "name": "AirCord-0.5.0-macos-x86_64.dmg", "browser_download_url": "https://example.com/x64.dmg", "size": 200 })];
+        assert!(select_macos_asset(&x64_only, "aarch64").is_none());
+        let arm64_only = vec![serde_json::json!({ "name": "AirCord-Mac-0.5.0-arm64.zip", "browser_download_url": "https://example.com/arm64.zip", "size": 200 })];
+        assert!(select_macos_asset(&arm64_only, "x86_64").is_none());
+
+        // Non-macOS targets are rejected even if they end in .zip/.dmg.
+        let bad_only = &assets[..11];
+        assert!(select_macos_asset(bad_only, "aarch64").is_none());
+
+        // Generic macOS asset is picked when no arch/universal asset exists.
+        let generic = vec![serde_json::json!({ "name": "AirCord-darwin.zip", "browser_download_url": "https://example.com/mac.zip", "size": 200 })];
+        assert_eq!(select_macos_asset(&generic, "aarch64").unwrap().0, "AirCord-darwin.zip");
+    }
+
+    #[test]
+    fn parses_github_sha256_asset_digest() {
+        let hex = "ab".repeat(32);
+        let good = serde_json::json!({ "digest": format!("sha256:{hex}") });
+        assert_eq!(parse_asset_digest(&good), Some(hex));
+        assert_eq!(parse_asset_digest(&serde_json::json!({ "digest": "sha256:short" })), None);
+        assert_eq!(parse_asset_digest(&serde_json::json!({ "digest": "md5:1234" })), None);
+        assert_eq!(parse_asset_digest(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn title_bar_button_reflects_ready_and_progress_states() {
+        let status = std::sync::Arc::new(std::sync::Mutex::new(Status::Idle));
+        let (tx, _rx) = std::sync::mpsc::channel::<Ask>();
+        let updater = Updater {
+            status: status.clone(),
+            enabled: true,
+            beta: false,
+            check_now: tx,
+            install: None,
+            unstarted: None,
+        };
+        assert_eq!(updater.title_bar_button(), None);
+
+        *status.lock().unwrap() = Status::Checking;
+        assert_eq!(updater.title_bar_button(), None);
+
+        *status.lock().unwrap() = Status::Downloading { version: "0.5.1".into(), done: 50, total: 100 };
+        assert_eq!(updater.title_bar_button(), Some(false));
+
+        *status.lock().unwrap() = Status::Installing("0.5.1".into());
+        assert_eq!(updater.title_bar_button(), Some(false));
+
+        *status.lock().unwrap() = Status::Ready("0.5.1".into());
+        assert_eq!(updater.title_bar_button(), Some(true));
+
+        *status.lock().unwrap() = Status::Available("0.5.1".into());
+        assert_eq!(updater.title_bar_button(), Some(true));
+
+        *status.lock().unwrap() = Status::Failed("network".into());
+        assert_eq!(updater.title_bar_button(), None);
+    }
 
     #[test]
     fn each_update_gets_a_new_folder_only_its_user_can_open() {
@@ -1026,31 +1490,64 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A .dmg made like package.sh makes one (RustCord.app beside a link to
+    /// A .dmg made like package.sh makes one (AirCord.app beside a link to
     /// Applications) replaces the installed app; the old one stays aside
     /// until the next start cleans it up.
     #[cfg(target_os = "macos")]
     #[test]
     fn mac_update_swaps_the_app() {
         let dir = scratch("mac");
-        sh("mkdir -p stage/RustCord.app/Contents/MacOS Applications/RustCord.app/Contents/MacOS \
-            && printf 'new' > stage/RustCord.app/Contents/MacOS/rustcord \
-            && printf 'old' > Applications/RustCord.app/Contents/MacOS/rustcord \
+        sh("mkdir -p stage/AirCord.app/Contents/MacOS Applications/AirCord.app/Contents/MacOS \
+            && printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>rustcord</string></dict></plist>' > stage/AirCord.app/Contents/Info.plist \
+            && printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>rustcord</string></dict></plist>' > Applications/AirCord.app/Contents/Info.plist \
+            && printf 'new' > stage/AirCord.app/Contents/MacOS/rustcord \
+            && printf 'old' > Applications/AirCord.app/Contents/MacOS/rustcord \
             && ln -s /Applications stage/Applications \
-            && hdiutil create -volname RustCord -srcfolder stage -fs HFS+ -format UDZO release.dmg >/dev/null", &dir);
-        let app = dir.join("Applications").join("RustCord.app");
+            && hdiutil create -volname AirCord -srcfolder stage -fs HFS+ -format UDZO release.dmg >/dev/null", &dir);
+        let app = dir.join("Applications").join("AirCord.app");
         let install = super::Install::Mac(app.clone());
         install.install(&dir.join("release.dmg"), "9.9.9").unwrap();
         assert_eq!(std::fs::read_to_string(install.exe()).unwrap(), "new");
-        let old = dir.join("Applications").join(".RustCord-old.app");
+        let old = dir.join("Applications").join(".AirCord-old.app");
         assert_eq!(std::fs::read_to_string(old.join("Contents/MacOS/rustcord")).unwrap(), "old");
         install.clean_up();
         assert!(!old.exists());
-        assert_eq!(std::fs::read_dir(dir.join("Applications")).unwrap().count(), 1, "only RustCord.app is left");
+        assert_eq!(std::fs::read_dir(dir.join("Applications")).unwrap().count(), 1, "only AirCord.app is left");
         // A damaged download leaves the app alone.
         std::fs::write(dir.join("broken.dmg"), "not a disk image").unwrap();
         assert!(install.install(&dir.join("broken.dmg"), "9.9.9").is_err());
         assert_eq!(std::fs::read_to_string(install.exe()).unwrap(), "new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A .zip release containing a mock AirCord.app (without .sig) swaps the
+    /// bundle, resolves CFBundleExecutable from Info.plist, and rejects
+    /// incomplete bundles.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_zip_update_swaps_mock_aircord_app_without_sig() {
+        let dir = scratch("mac-zip");
+        sh("mkdir -p stage/AirCord.app/Contents/MacOS Applications/AirCord.app/Contents/MacOS \
+            && printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>aircord-bin</string></dict></plist>' > stage/AirCord.app/Contents/Info.plist \
+            && printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>rustcord</string></dict></plist>' > Applications/AirCord.app/Contents/Info.plist \
+            && printf 'new-zip' > stage/AirCord.app/Contents/MacOS/aircord-bin \
+            && printf 'old-zip' > Applications/AirCord.app/Contents/MacOS/rustcord \
+            && ditto -c -k --sequesterRsrc --keepParent stage/AirCord.app release.zip \
+            && mkdir -p bad/AirCord.app/Contents/MacOS \
+            && printf 'no-plist' > bad/AirCord.app/Contents/MacOS/rustcord \
+            && ditto -c -k --sequesterRsrc --keepParent bad/AirCord.app incomplete.zip", &dir);
+        let app = dir.join("Applications").join("AirCord.app");
+        let install = super::Install::Mac(app.clone());
+        install.install(&dir.join("release.zip"), "0.5.1").unwrap();
+        assert_eq!(install.exe(), app.join("Contents/MacOS/aircord-bin"));
+        assert_eq!(std::fs::read_to_string(install.exe()).unwrap(), "new-zip");
+        let old = dir.join("Applications").join(".AirCord-old.app");
+        assert_eq!(std::fs::read_to_string(old.join("Contents/MacOS/rustcord")).unwrap(), "old-zip");
+        // Incomplete bundle (missing Info.plist) is rejected without overwriting installed app.
+        assert!(install.install(&dir.join("incomplete.zip"), "0.5.2").is_err());
+        assert_eq!(std::fs::read_to_string(install.exe()).unwrap(), "new-zip");
+        install.clean_up();
+        assert!(!old.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1071,14 +1568,14 @@ mod tests {
     }
 
     #[test]
-    fn release_pages_open_without_asking_only_when_they_are_rustcords() {
-        let page = super::release_page("0.4.50-beta.1");
-        assert_eq!(page, "https://github.com/VRonGitHub/RustCord/releases/tag/v0.4.50-beta.1");
+    fn release_pages_open_without_asking_only_when_they_are_aircords() {
+        let page = super::release_page("0.5.0-beta.1");
+        assert_eq!(page, "https://github.com/roulettegun/AirCord/releases/tag/v0.5.0-beta.1");
         assert!(super::is_release_page(&page));
-        assert!(!super::is_release_page("https://github.com/VRonGitHub/RustCord/releases/tag/v"));
-        assert!(!super::is_release_page("https://github.com/VRonGitHub/RustCord/releases/tag/v1/../../../evil"));
-        assert!(!super::is_release_page("https://github.com/VRonGitHub/RustCord/releases/tag/v1.0?x=https://evil"));
-        assert!(!super::is_release_page("https://github.com/someone/RustCord/releases/tag/v0.4.50"));
+        assert!(!super::is_release_page("https://github.com/roulettegun/AirCord/releases/tag/v"));
+        assert!(!super::is_release_page("https://github.com/roulettegun/AirCord/releases/tag/v1/../../../evil"));
+        assert!(!super::is_release_page("https://github.com/roulettegun/AirCord/releases/tag/v1.0?x=https://evil"));
+        assert!(!super::is_release_page("https://github.com/someone/RustCord-Mac/releases/tag/v0.5.0"));
     }
 
     #[test]

@@ -678,6 +678,11 @@ pub(crate) fn discord_client() -> wreq::Client {
             wreq::Client::builder()
                 .emulation(crate::fingerprint::browser_emulation())
                 .cookie_store(true)
+                .tcp_nodelay(true)
+                .tcp_keepalive(Some(Duration::from_secs(30)))
+                .connect_timeout(Duration::from_secs(10))
+                .pool_idle_timeout(Duration::from_secs(90))
+                .pool_max_idle_per_host(6)
                 // (As before: a request that is redirected isn't followed.)
                 .redirect(wreq::redirect::Policy::none())
                 .timeout(Duration::from_secs(30))
@@ -685,6 +690,46 @@ pub(crate) fn discord_client() -> wreq::Client {
                 .expect("failed to build HTTP client")
         })
         .clone()
+}
+
+/// Shared plain client for non-Discord CDN/media/theme traffic: built once per
+/// run instead of allocating a fresh rustls root store and pool on every login.
+fn shared_plain_client() -> reqwest::Client {
+    static PLAIN: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    PLAIN
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
+                .tcp_nodelay(true)
+                .tcp_keepalive(Some(Duration::from_secs(30)))
+                .http2_adaptive_window(true)
+                .connect_timeout(Duration::from_secs(10))
+                .pool_idle_timeout(Duration::from_secs(90))
+                .pool_max_idle_per_host(6)
+                .timeout(Duration::from_secs(60))
+                .redirect(https_only_redirects())
+                .build()
+                .expect("failed to build HTTP client")
+        })
+        .clone()
+}
+
+/// Pre-initialize HTTP clients and warm OS DNS cache for Discord API & CDN
+/// while startup loads the saved session.
+pub fn warm_up() {
+    tokio::spawn(async {
+        let _ = tokio::task::spawn_blocking(|| {
+            let _ = discord_client();
+            let _ = shared_plain_client();
+        })
+        .await;
+    });
+    tokio::spawn(async {
+        let _ = tokio::net::lookup_host("discord.com:443").await;
+    });
+    tokio::spawn(async {
+        let _ = tokio::net::lookup_host("cdn.discordapp.com:443").await;
+    });
 }
 
 /// A request Discord's login page makes to Discord's API (RustCord's login
@@ -923,12 +968,7 @@ pub async fn page_request(req: &PageRequest) -> Result<PageAnswer> {
 impl Http {
     pub fn new(token: Option<String>) -> Self {
         let client = discord_client();
-        let plain = reqwest::Client::builder()
-            .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(60))
-            .redirect(https_only_redirects())
-            .build()
-            .expect("failed to build HTTP client");
+        let plain = shared_plain_client();
         Self { client, plain, token: std::sync::Arc::new(std::sync::RwLock::new(token)), login: Default::default(), spotify: Default::default() }
     }
 
